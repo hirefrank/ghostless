@@ -17,6 +17,10 @@
   --gl-accent-ink: #ffffff;
   --gl-status-ok: #276749;
   --gl-status-warn: #975a16;
+  --gl-warn-bg: #fef3c7;
+  --gl-warn-ink: #92400e;
+  --gl-code-bg: #efede6;
+  --gl-ink-faint: #8c887e;
 
   /* Map UI SDK tokens to Ghostless palette */
   --ui-background: var(--gl-bg);
@@ -64,5 +68,9 @@
     --gl-accent-ink: #0f1722;
     --gl-status-ok: #68d391;
     --gl-status-warn: #f6ad55;
+    --gl-warn-bg: #452c0c;
+    --gl-warn-ink: #fbd38d;
+    --gl-code-bg: #242420;
+    --gl-ink-faint: #6f6c64;
   }
 }

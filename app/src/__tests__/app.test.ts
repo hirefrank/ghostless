@@ -374,4 +374,75 @@ describe("Ghostless Studio app frame", () => {
 
     app.destroy();
   });
+
+  it("toggles Markdown Preview via toolbar button and Cmd/Ctrl+Shift+V and syncs across tabs", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+
+    const app = mountApp(root, {
+      initialTabs: [
+        {
+          id: "essay.md",
+          title: "essay.md",
+          path: "drafts/essay.md",
+          content: "---\nstage: draft\n---\n# Essay Title\n\nBody text.",
+        },
+        {
+          id: "guide.md",
+          title: "guide.md",
+          path: "voice/voice-guide.md",
+          readOnly: true,
+          content: "# Voice Guide\n\nRead-only notes.",
+        },
+      ],
+    });
+
+    const editorPane = root.querySelector<HTMLElement>('[data-testid="editor-pane"]');
+    const previewPane = root.querySelector<HTMLElement>('[data-testid="preview-pane"]');
+    const previewBtn = root.querySelector<HTMLButtonElement>(
+      '[data-toolbar-item="toggle-preview"]',
+    );
+
+    expect(app.getViewMode()).toBe("write");
+    expect(editorPane?.hidden).toBe(false);
+    expect(previewPane?.hidden).toBe(true);
+
+    // Toggle to Preview via toolbar button.
+    previewBtn?.click();
+    expect(app.getViewMode()).toBe("preview");
+    expect(editorPane?.hidden).toBe(true);
+    expect(previewPane?.hidden).toBe(false);
+    expect(root.querySelector('[data-testid="status-doc"]')?.textContent).toContain(
+      "drafts/essay.md · Preview",
+    );
+    expect(previewPane?.querySelector("h1")?.textContent).toBe("Essay Title");
+    expect(previewPane?.querySelector(".gl-preview-pill")?.textContent).toBe(
+      "stage: draft",
+    );
+
+    // Switching tabs while in Preview updates rendered preview content.
+    app.selectTab("guide.md");
+    expect(previewPane?.querySelector("h1")?.textContent).toBe("Voice Guide");
+    expect(root.querySelector('[data-testid="status-doc"]')?.textContent).toContain(
+      "voice/voice-guide.md · Preview",
+    );
+
+    // Toggle back to Write via Ctrl+Shift+V.
+    app.root.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "V",
+        ctrlKey: true,
+        shiftKey: true,
+        bubbles: true,
+      }),
+    );
+    expect(app.getViewMode()).toBe("write");
+    expect(editorPane?.hidden).toBe(false);
+    expect(previewPane?.hidden).toBe(true);
+    expect(root.querySelector('[data-testid="status-doc"]')?.textContent).toContain(
+      "voice/voice-guide.md · Read-only",
+    );
+
+    app.destroy();
+  });
 });

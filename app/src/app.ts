@@ -5,6 +5,10 @@ import {
   type MarkdownEditorHandle,
 } from "./editor/markdown-editor.ts";
 import {
+  createMarkdownPreview,
+  type MarkdownPreviewHandle,
+} from "./editor/markdown-preview.ts";
+import {
   createIpcClient,
   isStudioIpcError,
   type IpcClient,
@@ -55,9 +59,12 @@ export interface MountAppOptions {
   voiceProject?: string;
 }
 
+export type DocumentViewMode = "write" | "preview";
+
 export interface MountedApp {
   readonly root: HTMLElement;
   readonly editor: MarkdownEditorHandle;
+  readonly preview: MarkdownPreviewHandle;
   getActiveTabId(): string | null;
   getActiveTab(): DocumentTab | null;
   getTabs(): readonly DocumentTab[];
@@ -68,6 +75,8 @@ export interface MountedApp {
   openSession(options: OpenSessionOptions): Promise<OpenTabOutcome | null>;
   saveActiveTab(options?: SaveActiveTabOptions): Promise<boolean>;
   bootstrapFromLaunch(): Promise<void>;
+  getViewMode(): DocumentViewMode;
+  setViewMode(mode: DocumentViewMode): void;
   setSidebarVisible(visible: boolean): void;
   isSidebarVisible(): boolean;
   destroy(): void;
@@ -260,6 +269,7 @@ export function mountApp(
   let workspaceRoot: string | null = options.workspaceRoot ?? null;
   let voiceProject: string | null = options.voiceProject ?? null;
   let sidebarVisible = true;
+  let viewMode: DocumentViewMode = "write";
   let statusMessage = "Ready";
   let syncingEditor = false;
   const treeActions = new Map<string, TreeNodeAction>();
@@ -319,10 +329,20 @@ export function mountApp(
       { kind: "separator" },
       {
         kind: "button",
+        id: "toggle-preview",
+        label: "Preview",
+        ariaLabel: "Toggle Markdown Preview",
+        active: false,
+        onClick: () => setViewMode(viewMode === "preview" ? "write" : "preview"),
+      },
+      {
+        kind: "button",
         id: "find",
         label: "Find",
         onClick: () => {
-          editorHandle?.openSearch();
+          if (viewMode === "write") {
+            editorHandle?.openSearch();
+          }
         },
       },
       {
@@ -373,6 +393,8 @@ export function mountApp(
     saveBtn.setDisabled(!active || active.readOnly);
   };
 
+  let previewHandle: MarkdownPreviewHandle | null = null;
+
   const renderActiveTabInEditor = () => {
     const active = tabManager.getActiveTab();
     if (!active || !editorHandle) {
@@ -386,6 +408,9 @@ export function mountApp(
       }
     } finally {
       syncingEditor = false;
+    }
+    if (viewMode === "preview") {
+      previewHandle?.update(active.content);
     }
     updateDocStatus(active, active.content);
     updateCursorStatus(editorHandle.getCursor());
@@ -448,7 +473,13 @@ export function mountApp(
   editorPane.className = "gl-editor-pane";
   editorPane.dataset["testid"] = "editor-pane";
 
+  const previewPane = document.createElement("div");
+  previewPane.className = "gl-preview-pane";
+  previewPane.dataset["testid"] = "preview-pane";
+  previewPane.hidden = true;
+
   tabsHandle.element.appendChild(editorPane);
+  tabsHandle.element.appendChild(previewPane);
   main.appendChild(tabsHandle.element);
 
   workspace.appendChild(sidebar);
@@ -484,7 +515,14 @@ export function mountApp(
   };
 
   const updateDocStatus = (tab: DocumentTab, content: string) => {
-    const mode = tab.readOnly ? "Read-only" : tab.dirty ? "Modified" : "Write";
+    const mode =
+      viewMode === "preview"
+        ? "Preview"
+        : tab.readOnly
+          ? "Read-only"
+          : tab.dirty
+            ? "Modified"
+            : "Write";
     const displayPath = tab.relPath ?? tab.path;
     const suffix = tab.sessionLocalOnly ? " · Session copy" : "";
     statusDocEl.textContent = `${displayPath} · ${mode}${suffix}`;
@@ -508,6 +546,9 @@ export function mountApp(
       }
       const wasDirty = current.dirty;
       if (tabManager.updateContent(current.id, nextDoc)) {
+        if (viewMode === "preview") {
+          previewHandle?.update(nextDoc);
+        }
         updateDocStatus(current, nextDoc);
         if (wasDirty !== current.dirty) {
           syncTabsUi();
@@ -517,6 +558,13 @@ export function mountApp(
     onCursorChange: updateCursorStatus,
   });
   editorHandle = editor;
+
+  const preview = createMarkdownPreview({
+    parent: previewPane,
+    source: firstTab.content,
+    ariaLabel: `${firstTab.title} Markdown preview`,
+  });
+  previewHandle = preview;
 
   const activateTab = (tabId: string, syncTabsWidget: boolean) => {
     const previous = tabManager.getActiveTab();
@@ -735,6 +783,32 @@ export function mountApp(
     }
   };
 
+  const setViewMode = (mode: DocumentViewMode) => {
+    if (viewMode === mode) {
+      return;
+    }
+    const active = tabManager.getActiveTab();
+    if (viewMode === "write" && active && !active.readOnly) {
+      tabManager.updateContent(active.id, editor.getValue());
+    }
+    viewMode = mode;
+    const isPreview = mode === "preview";
+    editorPane.hidden = isPreview;
+    previewPane.hidden = !isPreview;
+    toolbar.setActive("toggle-preview", isPreview);
+    if (active) {
+      if (isPreview) {
+        preview.update(active.content);
+      }
+      updateDocStatus(active, active.content);
+    }
+    if (isPreview) {
+      preview.focus();
+    } else {
+      editor.focus();
+    }
+  };
+
   const setSidebarVisible = (visible: boolean) => {
     sidebarVisible = visible;
     sidebar.hidden = !visible;
@@ -742,9 +816,15 @@ export function mountApp(
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
-    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+    const isMod = event.metaKey || event.ctrlKey;
+    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s") {
       event.preventDefault();
       void saveActiveTab();
+      return;
+    }
+    if (isMod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "v") {
+      event.preventDefault();
+      setViewMode(viewMode === "preview" ? "write" : "preview");
     }
   };
   shell.addEventListener("keydown", onKeyDown);
@@ -757,6 +837,7 @@ export function mountApp(
   return {
     root: shell,
     editor,
+    preview,
     getActiveTabId() {
       return tabManager.getActiveTabId();
     },
@@ -775,12 +856,17 @@ export function mountApp(
     openSession,
     saveActiveTab,
     bootstrapFromLaunch,
+    getViewMode() {
+      return viewMode;
+    },
+    setViewMode,
     setSidebarVisible,
     isSidebarVisible() {
       return sidebarVisible;
     },
     destroy() {
       shell.removeEventListener("keydown", onKeyDown);
+      preview.destroy();
       editor.destroy();
       shell.remove();
     },

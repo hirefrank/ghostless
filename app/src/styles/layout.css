@@ -292,8 +292,202 @@ body,
   caret-color: var(--gl-accent);
 }
 
+.gl-editor-pane[hidden],
+.gl-preview-pane[hidden] {
+  display: none;
+}
+
 .gl-editor-pane .cm-focused {
   outline: none;
+}
+
+/* CodeMirror Ghostless Markdown decorations (frontmatter, code fences, placeholders) */
+.gl-editor-pane .cm-gl-frontmatter {
+  font-family: var(--gl-font-mono);
+  font-size: max(12px, calc(var(--gl-font-size-editor) - 2px));
+  color: var(--gl-ink-muted);
+  background: var(--gl-bg-subtle);
+}
+
+.gl-editor-pane .cm-gl-frontmatter-delim {
+  color: var(--gl-ink-faint);
+}
+
+.gl-editor-pane .cm-gl-code-fence {
+  font-family: var(--gl-font-mono);
+  font-size: max(12px, calc(var(--gl-font-size-editor) - 1px));
+  background: var(--gl-code-bg);
+}
+
+.gl-editor-pane .cm-gl-code-fence-delim {
+  color: var(--gl-ink-faint);
+}
+
+.gl-editor-pane .cm-gl-code-fence-body {
+  color: var(--gl-ink-muted);
+}
+
+.gl-editor-pane .cm-gl-placeholder {
+  font-weight: 600;
+  color: var(--gl-warn-ink);
+  background: var(--gl-warn-bg);
+  border-radius: 3px;
+  padding: 0 2px;
+}
+
+/* Sanitized Markdown Preview pane inside UI SDK ScrollArea */
+.gl-preview-pane {
+  flex: 1;
+  min-height: 0;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--gl-bg);
+}
+
+.gl-preview-scroll {
+  flex: 1;
+  min-height: 0;
+  display: block;
+  position: relative;
+}
+
+.gl-preview-scroll ui-scroll-area-viewport {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: auto;
+  padding: var(--gl-space-4) clamp(12px, 5vw, 48px);
+}
+
+.gl-preview-article {
+  max-width: 72ch;
+  margin: 0 auto;
+  font-family: var(--gl-font-prose);
+  font-size: var(--gl-font-size-editor);
+  line-height: var(--gl-line-height-editor);
+  color: var(--gl-ink);
+  outline: none;
+}
+
+.gl-preview-frontmatter {
+  margin-bottom: var(--gl-space-4);
+}
+
+.gl-preview-frontmatter[hidden] {
+  display: none;
+}
+
+.gl-preview-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.gl-preview-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gl-bg-subtle);
+  border: 1px solid var(--gl-border);
+  color: var(--gl-ink-muted);
+  font-family: var(--gl-font-ui);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.gl-preview-frontmatter-label {
+  font-family: var(--gl-font-ui);
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--gl-ink-muted);
+  margin-bottom: var(--gl-space-1);
+}
+
+.gl-preview-frontmatter-raw {
+  margin: 0;
+  padding: var(--gl-space-3);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg-subtle);
+  font-family: var(--gl-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.gl-preview-body h1,
+.gl-preview-body h2,
+.gl-preview-body h3,
+.gl-preview-body h4 {
+  line-height: 1.3;
+  margin: 1.4em 0 0.5em;
+}
+
+.gl-preview-body h1:first-child,
+.gl-preview-body h2:first-child,
+.gl-preview-body p:first-child {
+  margin-top: 0;
+}
+
+.gl-preview-body p {
+  margin: 0 0 1em;
+}
+
+.gl-preview-body blockquote {
+  margin: 0 0 1em;
+  padding-left: var(--gl-space-4);
+  border-left: 3px solid var(--gl-border-strong);
+  color: var(--gl-ink-muted);
+  font-style: italic;
+}
+
+.gl-preview-body pre {
+  margin: 0 0 1em;
+  padding: var(--gl-space-3);
+  border-radius: var(--ui-radius);
+  background: var(--gl-code-bg);
+  overflow-x: auto;
+  font-family: var(--gl-font-mono);
+  font-size: max(12px, calc(var(--gl-font-size-editor) - 2px));
+}
+
+.gl-preview-body code {
+  font-family: var(--gl-font-mono);
+  font-size: 0.9em;
+  background: var(--gl-code-bg);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.gl-preview-body pre code {
+  background: transparent;
+  padding: 0;
+}
+
+.gl-preview-body a {
+  color: var(--gl-accent);
+}
+
+.gl-preview-body hr {
+  border: 0;
+  border-top: 1px solid var(--gl-border);
+  margin: 1.5em 0;
+}
+
+.gl-preview-body table {
+  border-collapse: collapse;
+  width: 100%;
+  margin: 0 0 1em;
+}
+
+.gl-preview-body th,
+.gl-preview-body td {
+  border: 1px solid var(--gl-border);
+  padding: 6px 10px;
+  text-align: left;
 }
 
 .gl-statusbar {

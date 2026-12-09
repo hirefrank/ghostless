@@ -9,6 +9,8 @@ import {
   keymap,
   placeholder as cmPlaceholder,
 } from "@codemirror/view";
+import { markdownDecorationsExtension } from "./markdown-decor.ts";
+import { markdownEditKeymap } from "./markdown-edit.ts";
 
 export interface CursorPosition {
   readonly line: number;
@@ -21,6 +23,7 @@ export interface MarkdownEditorOptions {
   doc?: string;
   readOnly?: boolean;
   placeholderText?: string;
+  placeholderToken?: string;
   ariaLabel?: string;
   onChange?: (doc: string) => void;
   onCursorChange?: (cursor: CursorPosition) => void;
@@ -67,6 +70,12 @@ export function createMarkdownEditor(
     highlightSelectionMatches(),
     EditorView.lineWrapping,
     markdown(),
+    markdownDecorationsExtension(
+      options.placeholderToken !== undefined
+        ? { placeholderToken: options.placeholderToken }
+        : {},
+    ),
+    markdownEditKeymap(),
     keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
     readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly ?? false)),
     EditorView.contentAttributes.of({
