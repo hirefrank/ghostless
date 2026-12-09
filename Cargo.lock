@@ -1205,6 +1205,7 @@ name = "ghostless-app"
 version = "0.1.0"
 dependencies = [
  "ghostless-cmd",
+ "ghostless-studio",
  "tauri",
  "tauri-build",
 ]
@@ -1233,6 +1234,17 @@ dependencies = [
  "serde",
  "serde_json",
  "sha2 0.10.9",
+ "tempfile",
+ "thiserror 2.0.21",
+]
+
+[[package]]
+name = "ghostless-studio"
+version = "0.1.0"
+dependencies = [
+ "ghostless-core",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
 ]

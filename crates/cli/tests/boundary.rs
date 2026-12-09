@@ -59,6 +59,27 @@ fn core_crate_never_depends_on_tauri_or_clap() {
 }
 
 #[test]
+fn studio_crate_never_depends_on_tauri_or_clap() {
+    let studio_manifest = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../studio/Cargo.toml")
+        .canonicalize()
+        .expect("crates/studio/Cargo.toml must exist");
+    let raw = fs::read_to_string(&studio_manifest).expect("read crates/studio/Cargo.toml");
+    let doc: toml::Table = toml::from_str(&raw).expect("parse crates/studio/Cargo.toml as TOML");
+
+    let mut forbidden = Vec::new();
+    for section in ["dependencies", "dev-dependencies", "build-dependencies"] {
+        if let Some(table) = doc.get(section).and_then(|v| v.as_table()) {
+            check_dep_table(section, table, &mut forbidden);
+        }
+    }
+    assert!(
+        forbidden.is_empty(),
+        "ghostless-studio must NEVER depend on tauri* or clap*: found {forbidden:?}"
+    );
+}
+
+#[test]
 fn cli_exit_codes_for_help_and_usage_errors() {
     let bin = env!("CARGO_BIN_EXE_ghostless");
 
@@ -406,6 +427,24 @@ fn tauri_shell_scaffold_invariants() {
     assert!(
         builder_idx < dispatch_idx || main_rs.contains("run_gui(launch)"),
         "main must only invoke run_gui after dispatch returns Mode::Gui"
+    );
+    for cmd in [
+        "get_launch_options",
+        "ping",
+        "resolve_project",
+        "scan_workspace",
+        "open_file",
+        "save_file",
+        "sessions_list",
+    ] {
+        assert!(
+            main_rs.contains(cmd),
+            "src-tauri/src/main.rs must register Tauri command {cmd}"
+        );
+    }
+    assert!(
+        main_rs.contains("tauri::generate_handler!"),
+        "src-tauri/src/main.rs must wire tauri::generate_handler!"
     );
 
     // 5. .github/workflows/app.yml builds ghostless-app on Ubuntu & macOS with display-free smoke.

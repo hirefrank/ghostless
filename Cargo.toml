@@ -3,11 +3,13 @@ resolver = "3"
 members = [
   "crates/core",
   "crates/cli",
+  "crates/studio",
   "src-tauri",
 ]
 default-members = [
   "crates/core",
   "crates/cli",
+  "crates/studio",
 ]
 exclude = [
   "editor",

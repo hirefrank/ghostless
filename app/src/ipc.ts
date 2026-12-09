@@ -1,16 +1,17 @@
 import { invoke } from "@tauri-apps/api/core";
 
 /**
- * Rust Tauri IPC command names mirroring `crates/cli/src/bridge.rs` (14 core
- * methods) plus startup state (`get_launch_options` from `src-tauri/src/main.rs`).
- *
- * Commands are wired into `src-tauri/` in subsequent Stage 2a milestones; this
- * module establishes the typed frontend contract early.
+ * Rust Tauri IPC command names mirroring `crates/studio` (workspace/file + core
+ * in-process handlers), `crates/cli/src/bridge.rs` (14 core methods), and
+ * startup state (`get_launch_options` from `src-tauri/src/main.rs`).
  */
 export const IPC_COMMANDS = {
   getLaunchOptions: "get_launch_options",
   ping: "ping",
   resolveProject: "resolve_project",
+  scanWorkspace: "scan_workspace",
+  openFile: "open_file",
+  saveFile: "save_file",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -32,13 +33,28 @@ export type IpcInvoker = (
   args?: Record<string, unknown>,
 ) => Promise<unknown>;
 
+export type LaunchTargetResult =
+  | { readonly kind: "default" }
+  | { readonly kind: "folder"; readonly folder: string }
+  | { readonly kind: "draft"; readonly draft: string; readonly linkDraft: boolean }
+  | {
+      readonly kind: "session";
+      readonly sessionId: string;
+      readonly linkDraft?: string | null;
+      readonly json: boolean;
+    }
+  | {
+      readonly kind: "edit";
+      readonly draft: string;
+      readonly section?: string | null;
+      readonly origin: string;
+      readonly sources: readonly string[];
+      readonly json: boolean;
+    };
+
 export interface LaunchOptionsResult {
-  readonly kind: "default" | "folder" | "draft" | "session" | "edit";
-  readonly project?: string | null;
-  readonly folder?: string | null;
-  readonly draft?: string | null;
-  readonly session?: string | null;
-  readonly linkDraft?: string | null;
+  readonly project: string | null;
+  readonly target: LaunchTargetResult;
 }
 
 export interface PingResult {
@@ -53,6 +69,104 @@ export interface ResolveProjectResult {
   readonly project: string | null;
   readonly source: string | null;
   readonly name?: string | null;
+}
+
+export type FileKind =
+  | "writing"
+  | "editorialNote"
+  | "corpus"
+  | "readOnlyImmutable"
+  | "other";
+
+export interface WorkspaceTreeNode {
+  readonly name: string;
+  readonly relPath: string;
+  readonly absPath: string;
+  readonly dir: boolean;
+  readonly kind?: FileKind;
+  readonly readOnly: boolean;
+  readonly children?: readonly WorkspaceTreeNode[];
+}
+
+export interface ScanWorkspaceParams {
+  readonly root: string;
+  readonly voiceProject?: string;
+  readonly showAllFiles?: boolean;
+}
+
+export interface WorkspaceTreeResult {
+  readonly root: string;
+  readonly voiceProject: string | null;
+  readonly nodes: readonly WorkspaceTreeNode[];
+  readonly defaultExpanded: readonly string[];
+}
+
+export interface OpenFileParams {
+  readonly path: string;
+  readonly workspaceRoot?: string;
+  readonly voiceProject?: string;
+}
+
+export interface OpenFileResult {
+  readonly path: string;
+  readonly relPath?: string;
+  readonly name: string;
+  readonly content: string;
+  readonly sha256: string;
+  readonly readOnly: boolean;
+  readonly kind: FileKind;
+}
+
+export interface SaveFileParams {
+  readonly path: string;
+  readonly content: string;
+  readonly expectedSha256?: string;
+  readonly workspaceRoot?: string;
+  readonly force?: boolean;
+}
+
+export interface SaveFileResult {
+  readonly path: string;
+  readonly sha256: string;
+  readonly bytesWritten: number;
+}
+
+export type StudioIpcErrorCode =
+  | "project"
+  | "notFound"
+  | "protectedPath"
+  | "outsideWorkspace"
+  | "conflict"
+  | "invalidInput"
+  | "io";
+
+export interface StudioIpcError {
+  readonly code: StudioIpcErrorCode;
+  readonly message: string;
+  readonly expectedSha256?: string;
+  readonly actualSha256?: string;
+}
+
+const STUDIO_ERROR_CODES: ReadonlySet<string> = new Set([
+  "project",
+  "notFound",
+  "protectedPath",
+  "outsideWorkspace",
+  "conflict",
+  "invalidInput",
+  "io",
+]);
+
+export function isStudioIpcError(error: unknown): error is StudioIpcError {
+  if (typeof error !== "object" || error === null) {
+    return false;
+  }
+  const record = error as Record<string, unknown>;
+  return (
+    typeof record["code"] === "string" &&
+    STUDIO_ERROR_CODES.has(record["code"]) &&
+    typeof record["message"] === "string"
+  );
 }
 
 export interface JudgeTextParams {
@@ -79,6 +193,10 @@ export interface SessionSummary {
   readonly id: string;
   readonly status: string;
   readonly path: string;
+  readonly afterPath?: string;
+  readonly beforePath?: string;
+  readonly createdAt?: string | null;
+  readonly sourceDraftName?: string | null;
   readonly section?: string | null;
   readonly origin?: string | null;
   readonly editRate?: number | null;
@@ -169,6 +287,9 @@ export interface IpcClient {
   getLaunchOptions(): Promise<LaunchOptionsResult>;
   ping(): Promise<PingResult>;
   resolveProject(params?: ResolveProjectParams): Promise<ResolveProjectResult>;
+  scanWorkspace(params: ScanWorkspaceParams): Promise<WorkspaceTreeResult>;
+  openFile(params: OpenFileParams): Promise<OpenFileResult>;
+  saveFile(params: SaveFileParams): Promise<SaveFileResult>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
   sessionsList(params: ProjectScopedParams): Promise<readonly SessionSummary[]>;
   sessionStart(params: SessionStartParams): Promise<Record<string, unknown>>;
@@ -198,6 +319,38 @@ export function createIpcClient(invoker: IpcInvoker = invoke): IpcClient {
         IPC_COMMANDS.resolveProject,
         compactRecord({ path: params.path }),
       ) as Promise<ResolveProjectResult>;
+    },
+    scanWorkspace(params) {
+      return invoker(
+        IPC_COMMANDS.scanWorkspace,
+        compactRecord({
+          root: params.root,
+          voiceProject: params.voiceProject,
+          showAllFiles: params.showAllFiles,
+        }),
+      ) as Promise<WorkspaceTreeResult>;
+    },
+    openFile(params) {
+      return invoker(
+        IPC_COMMANDS.openFile,
+        compactRecord({
+          path: params.path,
+          workspaceRoot: params.workspaceRoot,
+          voiceProject: params.voiceProject,
+        }),
+      ) as Promise<OpenFileResult>;
+    },
+    saveFile(params) {
+      return invoker(
+        IPC_COMMANDS.saveFile,
+        compactRecord({
+          path: params.path,
+          content: params.content,
+          expectedSha256: params.expectedSha256,
+          workspaceRoot: params.workspaceRoot,
+          force: params.force,
+        }),
+      ) as Promise<SaveFileResult>;
     },
     judgeText(params) {
       return invoker(

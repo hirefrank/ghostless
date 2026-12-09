@@ -7,4 +7,5 @@ if (!root) {
   throw new Error("Missing #app mount root");
 }
 
-mountApp(root);
+const app = mountApp(root);
+void app.bootstrapFromLaunch();

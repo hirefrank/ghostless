@@ -175,6 +175,38 @@ body,
   transform: rotate(90deg);
 }
 
+.gl-tree-badge {
+  margin-inline-start: auto;
+  padding: 1px 5px;
+  border-radius: 3px;
+  font-size: 10px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  background: var(--gl-border);
+  color: var(--gl-ink-muted);
+}
+
+.gl-tabs-root ui-tabs-tab {
+  display: inline-flex;
+  align-items: center;
+}
+
+.gl-tab-close {
+  border: 0;
+  background: transparent;
+  color: var(--gl-ink-muted);
+  cursor: pointer;
+  padding: 2px 5px;
+  font-size: 13px;
+  line-height: 1;
+  border-radius: 3px;
+}
+
+.gl-tab-close:hover {
+  color: var(--gl-ink);
+  background: var(--gl-border);
+}
+
 .gl-main {
   flex: 1;
   min-width: 0;

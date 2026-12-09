@@ -4,48 +4,93 @@ import {
   type CursorPosition,
   type MarkdownEditorHandle,
 } from "./editor/markdown-editor.ts";
-import { createIpcClient, type IpcClient } from "./ipc.ts";
+import {
+  createIpcClient,
+  isStudioIpcError,
+  type IpcClient,
+  type SessionSummary,
+  type WorkspaceTreeNode,
+  type WorkspaceTreeResult,
+} from "./ipc.ts";
+import {
+  TabManager,
+  type DocumentTab,
+  type InitialTabInput,
+  type OpenTabOutcome,
+} from "./tabs-state.ts";
 import {
   createUiButton,
   createUiScrollArea,
   createUiTabs,
   createUiToolbar,
   createUiTree,
+  type UiTabSpec,
   type UiTreeNode,
 } from "./ui/index.ts";
 
-export interface DocumentTab {
-  readonly id: string;
-  readonly title: string;
-  readonly path: string;
+export type { DocumentTab, InitialTabInput, OpenTabOutcome } from "./tabs-state.ts";
+
+export interface LoadWorkspaceOptions {
+  readonly voiceProject?: string;
+  readonly showAllFiles?: boolean;
+}
+
+export interface OpenSessionOptions {
+  readonly voiceProject: string;
+  readonly sessionId: string;
+  readonly afterPath: string;
+  readonly title?: string;
   readonly readOnly?: boolean;
-  content: string;
+  readonly mirrorPath?: string | null;
+}
+
+export interface SaveActiveTabOptions {
+  readonly force?: boolean;
 }
 
 export interface MountAppOptions {
   ipc?: IpcClient;
-  initialTabs?: readonly DocumentTab[];
+  initialTabs?: readonly InitialTabInput[];
+  workspaceRoot?: string;
+  voiceProject?: string;
 }
 
 export interface MountedApp {
   readonly root: HTMLElement;
   readonly editor: MarkdownEditorHandle;
-  getActiveTabId(): string;
+  getActiveTabId(): string | null;
+  getActiveTab(): DocumentTab | null;
+  getTabs(): readonly DocumentTab[];
   selectTab(tabId: string): void;
+  closeTab(tabId: string, options?: { force?: boolean }): boolean;
+  loadWorkspace(root: string, options?: LoadWorkspaceOptions): Promise<WorkspaceTreeResult>;
+  openFile(path: string): Promise<OpenTabOutcome | null>;
+  openSession(options: OpenSessionOptions): Promise<OpenTabOutcome | null>;
+  saveActiveTab(options?: SaveActiveTabOptions): Promise<boolean>;
+  bootstrapFromLaunch(): Promise<void>;
   setSidebarVisible(visible: boolean): void;
   isSidebarVisible(): boolean;
   destroy(): void;
 }
 
-const DEFAULT_TABS: readonly DocumentTab[] = [
+type TreeNodeAction =
+  | { readonly kind: "file"; readonly path: string }
+  | {
+      readonly kind: "session";
+      readonly voiceProject: string;
+      readonly session: SessionSummary;
+    };
+
+const DEFAULT_TABS: readonly InitialTabInput[] = [
   {
     id: "draft.md",
     title: "draft.md",
     path: "drafts/draft.md",
+    backedByDisk: false,
     content: [
       "# Untitled Draft",
       "",
-      "Write directly in Markdown. Workspace loading and live voice judging connect in the next Stage 2a milestone.",
+      "Open a writing folder to scan drafts, edit sessions, and voice files.",
       "",
     ].join("\n"),
   },
@@ -54,6 +99,7 @@ const DEFAULT_TABS: readonly DocumentTab[] = [
     title: "voice-guide.md",
     path: "voice/voice-guide.md",
     readOnly: true,
+    backedByDisk: false,
     content: [
       "# Voice Guide",
       "",
@@ -67,42 +113,156 @@ const PLACEHOLDER_TREE: readonly UiTreeNode[] = [
   {
     id: "workspace",
     label: "Workspace",
-    children: [
-      { id: "draft.md", label: "draft.md" },
-    ],
+    children: [{ id: "draft.md", label: "draft.md" }],
   },
   {
     id: "sessions",
     label: "Edit Sessions",
-    children: [
-      { id: "sessions-empty", label: "No active sessions", disabled: true },
-    ],
+    children: [{ id: "sessions-empty", label: "No active sessions", disabled: true }],
   },
   {
     id: "voice",
     label: "Voice Project",
-    children: [
-      { id: "voice-guide.md", label: "voice-guide.md" },
-    ],
+    children: [{ id: "voice-guide.md", label: "voice-guide.md", badge: "RO" }],
   },
 ];
+
+function mapWorkspaceNodes(
+  nodes: readonly WorkspaceTreeNode[],
+  actions: Map<string, TreeNodeAction>,
+): UiTreeNode[] {
+  return nodes.map((node) => {
+    if (node.dir) {
+      const id = `dir:${node.relPath}`;
+      return {
+        id,
+        label: node.name,
+        children: node.children ? mapWorkspaceNodes(node.children, actions) : [],
+      };
+    }
+    const id = `file:${node.absPath}`;
+    actions.set(id, { kind: "file", path: node.absPath });
+    return {
+      id,
+      label: node.name,
+      ...(node.readOnly ? { badge: "RO" } : {}),
+    };
+  });
+}
+
+function buildSidebarTree(
+  workspaceTree: WorkspaceTreeResult,
+  sessions: readonly SessionSummary[],
+  voiceProject: string | null,
+  actions: Map<string, TreeNodeAction>,
+): { nodes: UiTreeNode[]; expanded: string[] } {
+  actions.clear();
+
+  const workspaceChildren = mapWorkspaceNodes(workspaceTree.nodes, actions);
+  const sessionChildren: UiTreeNode[] =
+    sessions.length > 0 && voiceProject !== null
+      ? sessions.map((session) => {
+          const id = `session:${voiceProject}::${session.id}`;
+          actions.set(id, { kind: "session", voiceProject, session });
+          return {
+            id,
+            label: session.sourceDraftName
+              ? `${session.sourceDraftName} (${session.id})`
+              : session.id,
+            badge: session.status === "finished" ? "done" : "open",
+          };
+        })
+      : [{ id: "sessions-empty", label: "No active sessions", disabled: true }];
+
+  const sections: UiTreeNode[] = [
+    {
+      id: "section:workspace",
+      label: "Workspace",
+      children:
+        workspaceChildren.length > 0
+          ? workspaceChildren
+          : [{ id: "workspace-empty", label: "No writing files", disabled: true }],
+    },
+    {
+      id: "section:sessions",
+      label: "Edit Sessions",
+      children: sessionChildren,
+    },
+  ];
+
+  if (voiceProject !== null) {
+    const guidePath = `${voiceProject.replace(/\/+$/, "")}/voice-guide.md`;
+    const guideId = `file:${guidePath}`;
+    actions.set(guideId, { kind: "file", path: guidePath });
+    sections.push({
+      id: "section:voice",
+      label: "Voice Project",
+      children: [{ id: guideId, label: "voice-guide.md", badge: "RO" }],
+    });
+  }
+
+  const expanded = [
+    "section:workspace",
+    "section:sessions",
+    ...(voiceProject !== null ? ["section:voice"] : []),
+    ...workspaceTree.defaultExpanded.map((rel) => `dir:${rel}`),
+  ];
+
+  return { nodes: sections, expanded };
+}
+
+function formatIpcError(error: unknown, fallbackTitle: string): string {
+  if (isStudioIpcError(error)) {
+    if (error.code === "conflict") {
+      return `Conflict: ${fallbackTitle} changed on disk`;
+    }
+    if (error.code === "protectedPath") {
+      return `Protected voice file is read-only: ${fallbackTitle}`;
+    }
+    if (error.code === "outsideWorkspace") {
+      return `Blocked outside workspace: ${fallbackTitle}`;
+    }
+    return error.message;
+  }
+  if (error instanceof Error) {
+    return error.message;
+  }
+  return String(error);
+}
+
+function toUiTabSpecs(tabs: readonly DocumentTab[]): UiTabSpec[] {
+  return tabs.map((tab) => ({
+    id: tab.id,
+    label: tab.title,
+    title: tab.relPath ?? tab.path,
+    dirty: tab.dirty,
+    readOnly: tab.readOnly,
+    closable: tabs.length > 1,
+  }));
+}
 
 export function mountApp(
   container: HTMLElement,
   options: MountAppOptions = {},
 ): MountedApp {
   const client = options.ipc ?? createIpcClient();
-  const tabs: DocumentTab[] = (options.initialTabs ?? DEFAULT_TABS).map((tab) => ({
-    ...tab,
-  }));
-  const firstTab = tabs[0];
-  if (!firstTab) {
+  const initialInputs = options.initialTabs ?? DEFAULT_TABS;
+  if (initialInputs.length === 0) {
     throw new Error("mountApp requires at least one initial tab");
   }
 
-  let activeTabId = firstTab.id;
+  const tabManager = new TabManager(initialInputs);
+  const firstTab = tabManager.getActiveTab();
+  if (!firstTab) {
+    throw new Error("mountApp failed to initialize active tab");
+  }
+
+  let workspaceRoot: string | null = options.workspaceRoot ?? null;
+  let voiceProject: string | null = options.voiceProject ?? null;
   let sidebarVisible = true;
   let statusMessage = "Ready";
+  let syncingEditor = false;
+  const treeActions = new Map<string, TreeNodeAction>();
 
   const shell = document.createElement("div");
   shell.className = "gl-shell";
@@ -182,9 +342,10 @@ export function mountApp(
 
   const saveBtn = createUiButton({
     label: "Save",
+    ariaLabel: "Save active file",
     className: "gl-toolbar-btn",
     onAction: () => {
-      setStatus("Saved locally");
+      void saveActiveTab();
     },
   });
 
@@ -198,6 +359,7 @@ export function mountApp(
 
   const sidebarHeader = document.createElement("div");
   sidebarHeader.className = "gl-sidebar-header";
+  sidebarHeader.dataset["testid"] = "sidebar-header";
   sidebarHeader.textContent = "Workspace";
 
   const sidebarScroll = createUiScrollArea({
@@ -205,13 +367,41 @@ export function mountApp(
     className: "gl-sidebar-scroll",
   });
 
+  const syncTabsUi = () => {
+    const active = tabManager.getActiveTab();
+    tabsHandle.setTabs(toUiTabSpecs(tabManager.list()), active?.id ?? null);
+    saveBtn.setDisabled(!active || active.readOnly);
+  };
+
+  const renderActiveTabInEditor = () => {
+    const active = tabManager.getActiveTab();
+    if (!active || !editorHandle) {
+      return;
+    }
+    syncingEditor = true;
+    try {
+      editorHandle.setReadOnly(active.readOnly);
+      if (editorHandle.getValue() !== active.content) {
+        editorHandle.setValue(active.content);
+      }
+    } finally {
+      syncingEditor = false;
+    }
+    updateDocStatus(active, active.content);
+    updateCursorStatus(editorHandle.getCursor());
+    saveBtn.setDisabled(active.readOnly);
+  };
+
   const tabsHandle = createUiTabs({
     ariaLabel: "Open documents",
-    defaultValue: activeTabId,
+    defaultValue: firstTab.id,
     tabClassName: "gl-tab-btn",
-    tabs: tabs.map((tab) => ({ id: tab.id, label: tab.title })),
+    tabs: toUiTabSpecs(tabManager.list()),
     onChange: (nextTabId) => {
       activateTab(nextTabId, false);
+    },
+    onClose: (tabId) => {
+      closeTab(tabId);
     },
   });
 
@@ -220,9 +410,27 @@ export function mountApp(
     className: "gl-sidebar-tree",
     nodes: PLACEHOLDER_TREE,
     defaultExpanded: ["workspace", "sessions", "voice"],
-    defaultSelected: activeTabId,
+    defaultSelected: firstTab.id,
     onSelect: (nodeId) => {
-      if (tabs.some((tab) => tab.id === nodeId)) {
+      const action = treeActions.get(nodeId);
+      if (action?.kind === "file") {
+        void openFile(action.path);
+        return;
+      }
+      if (action?.kind === "session") {
+        const afterPath =
+          action.session.afterPath ??
+          `${action.voiceProject.replace(/\/+$/, "")}/${action.session.path}/after.md`;
+        void openSession({
+          voiceProject: action.voiceProject,
+          sessionId: action.session.id,
+          afterPath,
+          title: action.session.sourceDraftName ?? action.session.id,
+          readOnly: action.session.status === "finished",
+        });
+        return;
+      }
+      if (tabManager.getTab(nodeId)) {
         activateTab(nodeId, true);
       }
     },
@@ -276,8 +484,10 @@ export function mountApp(
   };
 
   const updateDocStatus = (tab: DocumentTab, content: string) => {
-    const mode = tab.readOnly ? "Read-only" : "Write";
-    statusDocEl.textContent = `${tab.path} · ${mode}`;
+    const mode = tab.readOnly ? "Read-only" : tab.dirty ? "Modified" : "Write";
+    const displayPath = tab.relPath ?? tab.path;
+    const suffix = tab.sessionLocalOnly ? " · Session copy" : "";
+    statusDocEl.textContent = `${displayPath} · ${mode}${suffix}`;
     const words = countWords(content);
     statusWordsEl.textContent = `${words} ${words === 1 ? "word" : "words"}`;
   };
@@ -285,14 +495,23 @@ export function mountApp(
   const editor = createMarkdownEditor({
     parent: editorPane,
     doc: firstTab.content,
-    readOnly: firstTab.readOnly ?? false,
+    readOnly: firstTab.readOnly,
     placeholderText: "Start writing…",
     ariaLabel: `${firstTab.title} Markdown editor`,
     onChange: (nextDoc) => {
-      const current = tabs.find((t) => t.id === activeTabId);
-      if (current) {
-        current.content = nextDoc;
+      if (syncingEditor) {
+        return;
+      }
+      const current = tabManager.getActiveTab();
+      if (!current) {
+        return;
+      }
+      const wasDirty = current.dirty;
+      if (tabManager.updateContent(current.id, nextDoc)) {
         updateDocStatus(current, nextDoc);
+        if (wasDirty !== current.dirty) {
+          syncTabsUi();
+        }
       }
     },
     onCursorChange: updateCursorStatus,
@@ -300,22 +519,220 @@ export function mountApp(
   editorHandle = editor;
 
   const activateTab = (tabId: string, syncTabsWidget: boolean) => {
-    const next = tabs.find((t) => t.id === tabId);
+    const previous = tabManager.getActiveTab();
+    if (previous && !previous.readOnly) {
+      tabManager.updateContent(previous.id, editor.getValue());
+    }
+    const next = tabManager.select(tabId);
     if (!next) {
       return;
     }
-    const previous = tabs.find((t) => t.id === activeTabId);
-    if (previous) {
-      previous.content = editor.getValue();
-    }
-    activeTabId = next.id;
     if (syncTabsWidget) {
       tabsHandle.select(next.id);
     }
-    editor.setReadOnly(next.readOnly ?? false);
-    editor.setValue(next.content);
-    updateDocStatus(next, next.content);
-    updateCursorStatus(editor.getCursor());
+    renderActiveTabInEditor();
+  };
+
+  const closeTab = (tabId: string, closeOpts?: { force?: boolean }): boolean => {
+    const target = tabManager.getTab(tabId);
+    if (!target) {
+      return false;
+    }
+    if (target.dirty && !closeOpts?.force) {
+      setStatus(`Unsaved changes in ${target.title}; save before closing`);
+      return false;
+    }
+    const closed = tabManager.closeTab(tabId, closeOpts);
+    if (!closed) {
+      return false;
+    }
+    syncTabsUi();
+    renderActiveTabInEditor();
+    return true;
+  };
+
+  const loadWorkspace = async (
+    root: string,
+    loadOpts: LoadWorkspaceOptions = {},
+  ): Promise<WorkspaceTreeResult> => {
+    setStatus("Loading workspace…");
+    let resolvedVoice: string | null = loadOpts.voiceProject ?? voiceProject;
+    let resolvedVoiceName: string | null = null;
+
+    if (!loadOpts.voiceProject) {
+      const resolved = await client.resolveProject({ path: root });
+      resolvedVoice = resolved.project;
+      resolvedVoiceName = resolved.name ?? null;
+    }
+
+    const tree = await client.scanWorkspace({
+      root,
+      ...(resolvedVoice !== null ? { voiceProject: resolvedVoice } : {}),
+      ...(loadOpts.showAllFiles !== undefined
+        ? { showAllFiles: loadOpts.showAllFiles }
+        : {}),
+    });
+
+    workspaceRoot = tree.root;
+    voiceProject = tree.voiceProject ?? resolvedVoice;
+
+    let sessions: readonly SessionSummary[] = [];
+    if (voiceProject !== null) {
+      sessions = await client.sessionsList({ project: voiceProject });
+    }
+
+    const { nodes, expanded } = buildSidebarTree(tree, sessions, voiceProject, treeActions);
+    treeHandle.setNodes(nodes, { expanded });
+
+    const folderName = tree.root.split("/").filter(Boolean).pop() ?? tree.root;
+    sidebarHeader.textContent = resolvedVoiceName
+      ? `${folderName} · ${resolvedVoiceName}`
+      : folderName;
+    setStatus(
+      voiceProject !== null
+        ? `Workspace ready (${sessions.length} ${sessions.length === 1 ? "session" : "sessions"})`
+        : "Workspace ready (plain Markdown)",
+    );
+    return tree;
+  };
+
+  const openFile = async (path: string): Promise<OpenTabOutcome | null> => {
+    const existing = tabManager.findByFilePath(path);
+    if (existing) {
+      activateTab(existing.id, true);
+      return { tab: existing, action: "focused", notice: null };
+    }
+
+    try {
+      const opened = await client.openFile({
+        path,
+        ...(workspaceRoot !== null ? { workspaceRoot } : {}),
+        ...(voiceProject !== null ? { voiceProject } : {}),
+      });
+
+      const outcome = tabManager.openFileTab({
+        path: opened.path,
+        title: opened.name,
+        ...(opened.relPath !== undefined ? { relPath: opened.relPath } : {}),
+        kind: opened.kind,
+        readOnly: opened.readOnly,
+        content: opened.content,
+        sha256: opened.sha256,
+      });
+
+      syncTabsUi();
+      renderActiveTabInEditor();
+      setStatus(opened.readOnly ? `Opened ${opened.name} (read-only)` : `Opened ${opened.name}`);
+      return outcome;
+    } catch (error) {
+      setStatus(formatIpcError(error, path));
+      return null;
+    }
+  };
+
+  const openSession = async (
+    sessionOpts: OpenSessionOptions,
+  ): Promise<OpenTabOutcome | null> => {
+    const existing = tabManager.findBySession(
+      sessionOpts.voiceProject,
+      sessionOpts.sessionId,
+    );
+    if (existing) {
+      activateTab(existing.id, true);
+      return { tab: existing, action: "focused", notice: null };
+    }
+
+    try {
+      const opened = await client.openFile({
+        path: sessionOpts.afterPath,
+        voiceProject: sessionOpts.voiceProject,
+      });
+
+      const outcome = tabManager.openSessionTab({
+        voiceProject: sessionOpts.voiceProject,
+        sessionId: sessionOpts.sessionId,
+        title: sessionOpts.title ?? opened.name,
+        afterPath: opened.path,
+        content: opened.content,
+        sha256: opened.sha256,
+        readOnly: sessionOpts.readOnly ?? opened.readOnly,
+        mirrorPath: sessionOpts.mirrorPath ?? null,
+      });
+
+      syncTabsUi();
+      renderActiveTabInEditor();
+      setStatus(outcome.notice ?? `Opened session ${sessionOpts.sessionId}`);
+      return outcome;
+    } catch (error) {
+      setStatus(formatIpcError(error, sessionOpts.sessionId));
+      return null;
+    }
+  };
+
+  const saveActiveTab = async (
+    saveOpts: SaveActiveTabOptions = {},
+  ): Promise<boolean> => {
+    const tab = tabManager.getActiveTab();
+    if (!tab) {
+      return false;
+    }
+    if (tab.readOnly) {
+      setStatus("Read-only file cannot be saved");
+      return false;
+    }
+    if (!tab.backedByDisk) {
+      tabManager.markSaved(tab.id, tab.content, tab.diskSha256 ?? "");
+      syncTabsUi();
+      updateDocStatus(tab, tab.content);
+      setStatus("Saved locally");
+      return true;
+    }
+
+    const contentSnapshot = tab.content;
+    setStatus(`Saving ${tab.title}…`);
+    try {
+      const saved = await client.saveFile({
+        path: tab.path,
+        content: contentSnapshot,
+        ...(tab.diskSha256 ? { expectedSha256: tab.diskSha256 } : {}),
+        ...(workspaceRoot !== null ? { workspaceRoot } : {}),
+        ...(saveOpts.force ? { force: true } : {}),
+      });
+      tabManager.markSaved(tab.id, contentSnapshot, saved.sha256);
+      syncTabsUi();
+      if (tabManager.getActiveTabId() === tab.id) {
+        updateDocStatus(tab, tab.content);
+      }
+      setStatus(`Saved ${tab.title}`);
+      return true;
+    } catch (error) {
+      const msg = formatIpcError(error, tab.title);
+      tabManager.markSaveFailed(tab.id, msg);
+      syncTabsUi();
+      if (tabManager.getActiveTabId() === tab.id) {
+        updateDocStatus(tab, tab.content);
+      }
+      setStatus(msg);
+      return false;
+    }
+  };
+
+  const bootstrapFromLaunch = async (): Promise<void> => {
+    try {
+      const launch = await client.getLaunchOptions();
+      if (launch.project) {
+        voiceProject = launch.project;
+      }
+      if (launch.target.kind === "folder") {
+        await loadWorkspace(launch.target.folder, {
+          ...(launch.project ? { voiceProject: launch.project } : {}),
+        });
+      } else if (launch.target.kind === "draft" || launch.target.kind === "edit") {
+        await openFile(launch.target.draft);
+      }
+    } catch {
+      // Outside Tauri runtime (e.g. standalone Vite browser preview), stay in default state.
+    }
   };
 
   const setSidebarVisible = (visible: boolean) => {
@@ -324,24 +741,46 @@ export function mountApp(
     toolbar.setActive("toggle-sidebar", visible);
   };
 
+  const onKeyDown = (event: KeyboardEvent) => {
+    if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === "s") {
+      event.preventDefault();
+      void saveActiveTab();
+    }
+  };
+  shell.addEventListener("keydown", onKeyDown);
+
   setStatus("Ready");
   updateDocStatus(firstTab, firstTab.content);
   updateCursorStatus(editor.getCursor());
+  saveBtn.setDisabled(firstTab.readOnly);
 
   return {
     root: shell,
     editor,
     getActiveTabId() {
-      return activeTabId;
+      return tabManager.getActiveTabId();
+    },
+    getActiveTab() {
+      return tabManager.getActiveTab();
+    },
+    getTabs() {
+      return tabManager.list();
     },
     selectTab(tabId: string) {
       activateTab(tabId, true);
     },
+    closeTab,
+    loadWorkspace,
+    openFile,
+    openSession,
+    saveActiveTab,
+    bootstrapFromLaunch,
     setSidebarVisible,
     isSidebarVisible() {
       return sidebarVisible;
     },
     destroy() {
+      shell.removeEventListener("keydown", onKeyDown);
       editor.destroy();
       shell.remove();
     },

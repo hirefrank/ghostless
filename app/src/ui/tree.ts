@@ -4,6 +4,7 @@ import type { TreeItemData, UiTreeElement } from "@ui-sdk/web/tree";
 export interface UiTreeNode {
   readonly id: string;
   readonly label: string;
+  readonly badge?: string;
   readonly disabled?: boolean;
   readonly children?: readonly UiTreeNode[];
 }
@@ -17,10 +18,16 @@ export interface UiTreeOptions {
   onSelect?: (nodeId: string) => void;
 }
 
+export interface UiTreeUpdateOptions {
+  readonly expanded?: readonly string[];
+  readonly selected?: string | null;
+}
+
 export interface UiTreeHandle {
   readonly element: UiTreeElement;
   getSelected(): string | null;
   select(nodeId: string): void;
+  setNodes(nodes: readonly UiTreeNode[], options?: UiTreeUpdateOptions): void;
 }
 
 function toTreeData(nodes: readonly UiTreeNode[]): TreeItemData[] {
@@ -58,6 +65,14 @@ function renderNodes(parent: HTMLElement, nodes: readonly UiTreeNode[]): void {
     const text = document.createElement("span");
     text.textContent = node.label;
     label.appendChild(text);
+
+    if (node.badge) {
+      const badge = document.createElement("span");
+      badge.className = "gl-tree-badge";
+      badge.textContent = node.badge;
+      label.appendChild(badge);
+    }
+
     item.appendChild(label);
 
     if (node.children && node.children.length > 0) {
@@ -113,6 +128,18 @@ export function createUiTree(options: UiTreeOptions): UiTreeHandle {
     select(nodeId: string) {
       selected = nodeId;
       tree.value = nodeId;
+    },
+    setNodes(nodes: readonly UiTreeNode[], update: UiTreeUpdateOptions = {}) {
+      tree.replaceChildren();
+      renderNodes(tree, nodes);
+      tree.items = toTreeData(nodes);
+      if (update.expanded !== undefined) {
+        tree.expanded = [...update.expanded];
+      }
+      if (update.selected !== undefined) {
+        selected = update.selected;
+        tree.value = update.selected;
+      }
     },
   };
 }

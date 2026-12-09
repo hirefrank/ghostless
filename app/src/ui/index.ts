@@ -20,4 +20,9 @@ export type {
 } from "./toolbar.ts";
 
 export { createUiTree } from "./tree.ts";
-export type { UiTreeHandle, UiTreeNode, UiTreeOptions } from "./tree.ts";
+export type {
+  UiTreeHandle,
+  UiTreeNode,
+  UiTreeOptions,
+  UiTreeUpdateOptions,
+} from "./tree.ts";
