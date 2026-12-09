@@ -1,4 +1,9 @@
 import {
+  createCommandPaletteDialog,
+  type CommandPaletteHandle,
+  type PaletteCommandEntry,
+} from "./command-palette-dialog.ts";
+import {
   findNonProseRanges,
   findPlaceholderRanges,
 } from "./editor/markdown-decor.ts";
@@ -21,6 +26,11 @@ import {
   type FinishSessionDialogHandle,
 } from "./finish-session-dialog.ts";
 import {
+  createFolderSearchDialog,
+  locateFolderMatch,
+  type FolderSearchDialogHandle,
+} from "./folder-search-dialog.ts";
+import {
   createIpcClient,
   isStudioIpcError,
   type ChecksSummaryResult,
@@ -38,6 +48,11 @@ import {
   type WorkspaceTreeNode,
   type WorkspaceTreeResult,
 } from "./ipc.ts";
+import {
+  createQuickSwitcherDialog,
+  type QuickSwitcherHandle,
+  type QuickSwitcherItem,
+} from "./quick-switcher-dialog.ts";
 import {
   countPendingDecisions,
   createRulesChecksDialog,
@@ -59,6 +74,7 @@ import {
   createUiToastRegion,
   createUiToolbar,
   createUiTree,
+  isComposing,
   type UiTabSpec,
   type UiToastRegionHandle,
   type UiTreeNode,
@@ -99,6 +115,7 @@ export interface MountAppOptions {
   inspectorVisible?: boolean;
   voiceLensEnabled?: boolean;
   judgeDelayMs?: number;
+  folderSearchDelayMs?: number;
 }
 
 export type DocumentViewMode = "write" | "preview";
@@ -111,6 +128,9 @@ export interface MountedApp {
   readonly conflictDialog: ExternalConflictDialogHandle;
   readonly rulesChecksDialog: RulesChecksDialogHandle;
   readonly finishDialog: FinishSessionDialogHandle;
+  readonly folderSearchDialog: FolderSearchDialogHandle;
+  readonly quickSwitcherDialog: QuickSwitcherHandle;
+  readonly commandPaletteDialog: CommandPaletteHandle;
   readonly toasts: UiToastRegionHandle;
   readonly statusBar: StatusBarHandle;
   getActiveTabId(): string | null;
@@ -126,6 +146,10 @@ export interface MountedApp {
   setAutosaveEnabled(enabled: boolean): Promise<boolean>;
   judgeActiveTab(): Promise<JudgeTextResult | null>;
   jumpNextPlaceholder(): boolean;
+  openFind(replace?: boolean): boolean;
+  openFolderSearch(): boolean;
+  openQuickSwitcher(): boolean;
+  openCommandPalette(): void;
   openRulesChecks(): Promise<void>;
   openFinishSession(): Promise<boolean>;
   promoteLearned(slug: string, demote?: boolean): Promise<PromoteResult | null>;
@@ -139,6 +163,11 @@ export interface MountedApp {
   isInspectorVisible(): boolean;
   setVoiceLensEnabled(enabled: boolean): void;
   isVoiceLensEnabled(): boolean;
+  isFocusMode(): boolean;
+  setFocusMode(enabled: boolean): void;
+  getEditorFontSize(): number;
+  adjustEditorFontSize(delta: number): void;
+  resetEditorFontSize(): void;
   destroy(): void;
 }
 
@@ -196,6 +225,32 @@ const PLACEHOLDER_TREE: readonly UiTreeNode[] = [
     children: [{ id: "voice-guide.md", label: "voice-guide.md", badge: "RO" }],
   },
 ];
+
+const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
+const DEFAULT_EDITOR_FONT_SIZE = 16;
+const MIN_EDITOR_FONT_SIZE = 13;
+const MAX_EDITOR_FONT_SIZE = 24;
+
+function platformModLabel(): "Cmd" | "Ctrl" {
+  const nav = typeof navigator !== "undefined" ? navigator.platform ?? "" : "";
+  return /mac/i.test(nav) ? "Cmd" : "Ctrl";
+}
+
+function flattenWorkspaceFiles(
+  nodes: readonly WorkspaceTreeNode[],
+  out: WorkspaceTreeNode[] = [],
+): WorkspaceTreeNode[] {
+  for (const node of nodes) {
+    if (node.dir) {
+      if (node.children) {
+        flattenWorkspaceFiles(node.children, out);
+      }
+    } else {
+      out.push(node);
+    }
+  }
+  return out;
+}
 
 function mapWorkspaceNodes(
   nodes: readonly WorkspaceTreeNode[],
@@ -375,10 +430,17 @@ export function mountApp(
 
   let workspaceRoot: string | null = options.workspaceRoot ?? null;
   let voiceProject: string | null = options.voiceProject ?? null;
+  let workspaceFiles: WorkspaceTreeNode[] = [];
+  let workspaceSessions: readonly SessionSummary[] = [];
   let sidebarVisible = true;
   let inspectorVisible = options.inspectorVisible ?? true;
+  let focusMode = false;
+  let preFocusSidebar = true;
+  let preFocusInspector = inspectorVisible;
+  let editorFontSize = DEFAULT_EDITOR_FONT_SIZE;
   let voiceLensEnabled = options.voiceLensEnabled ?? true;
   const judgeDelayMs = options.judgeDelayMs ?? 1200;
+  const folderSearchDelayMs = options.folderSearchDelayMs ?? 200;
   let viewMode: DocumentViewMode = "write";
   let statusMessage = "Ready";
   let autosaveEnabled = true;
@@ -496,9 +558,7 @@ export function mountApp(
         id: "find",
         label: "Find",
         onClick: () => {
-          if (viewMode === "write") {
-            editorHandle?.openSearch();
-          }
+          openFind(false);
         },
       },
       {
@@ -1193,6 +1253,9 @@ export function mountApp(
     readOnly: firstTab.readOnly,
     placeholderText: "Start writing…",
     ariaLabel: `${firstTab.title} Markdown editor`,
+    onSearchClose: () => {
+      restoreDocumentFocus();
+    },
     onChange: (nextDoc) => {
       if (syncingEditor) {
         return;
@@ -1561,6 +1624,481 @@ export function mountApp(
     onDismiss: restoreDocumentFocus,
   });
 
+  const collectOpenBuffersForSearch = (): Record<string, string | null> => {
+    const encoder = new TextEncoder();
+    const buffers: Record<string, string | null> = {};
+    for (const tab of tabManager.list()) {
+      let targetPath: string | null = null;
+      if (tab.sessionId === null) {
+        if (tab.backedByDisk) {
+          targetPath = tab.path;
+        }
+      } else if (!tab.sessionFinished && tab.mirrorPath) {
+        targetPath = tab.mirrorPath;
+      }
+      if (!targetPath) {
+        continue;
+      }
+      const byteLength = encoder.encode(tab.content).length;
+      buffers[targetPath] = byteLength <= MAX_SEARCH_FILE_BYTES ? tab.content : null;
+    }
+    return buffers;
+  };
+
+  const folderSearchDialog = createFolderSearchDialog(shell, {
+    debounceMs: folderSearchDelayMs,
+    onSearch: async (query, requestId) => {
+      if (workspaceRoot === null) {
+        return {
+          requestId,
+          query,
+          matches: [],
+          cancelled: false,
+          truncated: false,
+        };
+      }
+      return client.searchWorkspace({
+        workspaceRoot,
+        ...(voiceProject !== null ? { voiceProject } : {}),
+        query,
+        openBuffers: collectOpenBuffersForSearch(),
+        requestId,
+      });
+    },
+    onCancel: () => client.cancelWorkspaceSearch(),
+    onSelectMatch: async (hit, query) => {
+      const outcome = await openFile(hit.absPath);
+      const active = tabManager.getActiveTab();
+      if (!outcome || !active) {
+        return statusMessage || "Could not open file";
+      }
+      const located = locateFolderMatch(active.content, query, hit);
+      if (!located) {
+        return "That match is no longer in the file.";
+      }
+      if (viewMode !== "write") {
+        setViewMode("write");
+      }
+      editor.selectRange(located.from, located.to);
+      editor.openSearch({
+        query,
+        replace: false,
+        caseSensitive: false,
+        wholeWord: false,
+        notice: located.sameLine
+          ? null
+          : "File changed. Showing the closest match.",
+      });
+      return true;
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+
+  const quickSwitcherDialog = createQuickSwitcherDialog(shell, {
+    onSelect: async (item) => {
+      if (item.target.kind === "file") {
+        await openFile(item.target.absPath);
+      } else {
+        await openSession({
+          voiceProject: item.target.voiceProject,
+          sessionId: item.target.sessionId,
+          afterPath: item.target.afterPath,
+          ...(item.target.beforePath !== undefined
+            ? { beforePath: item.target.beforePath }
+            : {}),
+          ...(item.target.origin !== undefined ? { origin: item.target.origin } : {}),
+          ...(item.target.section !== undefined ? { section: item.target.section } : {}),
+          ...(item.target.title !== undefined ? { title: item.target.title } : {}),
+          ...(item.target.readOnly !== undefined ? { readOnly: item.target.readOnly } : {}),
+        });
+      }
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+
+  const commandPaletteDialog = createCommandPaletteDialog(shell, {
+    onDismiss: restoreDocumentFocus,
+  });
+
+  const closeSearchOverlays = () => {
+    if (folderSearchDialog.isOpen()) {
+      folderSearchDialog.close({ suppressDismiss: true });
+    }
+    if (quickSwitcherDialog.isOpen()) {
+      quickSwitcherDialog.close({ suppressDismiss: true });
+    }
+    if (commandPaletteDialog.isOpen()) {
+      commandPaletteDialog.close({ suppressDismiss: true });
+    }
+  };
+
+  const openFind = (replace = false): boolean => {
+    const active = tabManager.getActiveTab();
+    if (!active) {
+      return false;
+    }
+    closeSearchOverlays();
+    if (viewMode !== "write") {
+      setViewMode("write");
+    }
+    return editor.openSearch({ replace: replace && !active.readOnly });
+  };
+
+  const openFolderSearch = (): boolean => {
+    if (workspaceRoot === null) {
+      setStatus("Open a workspace folder to search across files");
+      return false;
+    }
+    closeSearchOverlays();
+    folderSearchDialog.open();
+    return true;
+  };
+
+  const buildQuickSwitcherItems = (): QuickSwitcherItem[] => {
+    const items: QuickSwitcherItem[] = [];
+    const seenPaths = new Set<string>();
+
+    // 1. Open tabs (most recent first, matching `editor/src/state/search_state.rs::open_quick`)
+    const openTabs = [...tabManager.list()].reverse();
+    for (const tab of openTabs) {
+      if (tab.sessionId !== null) {
+        continue;
+      }
+      const matchedNode = workspaceFiles.find((node) => node.absPath === tab.path);
+      if (matchedNode) {
+        seenPaths.add(matchedNode.absPath);
+        items.push({
+          id: matchedNode.relPath,
+          title: tab.title,
+          subtitle: matchedNode.relPath,
+          target: { kind: "file", absPath: matchedNode.absPath },
+        });
+      } else if (tab.backedByDisk) {
+        seenPaths.add(tab.path);
+        items.push({
+          id: tab.relPath ?? tab.path,
+          title: tab.title,
+          subtitle: tab.relPath ?? tab.path,
+          target: { kind: "file", absPath: tab.path },
+        });
+      }
+    }
+
+    // 2. Edit sessions
+    if (voiceProject !== null) {
+      const voiceBase = voiceProject.replace(/\/+$/, "");
+      for (const session of workspaceSessions) {
+        const afterPath =
+          session.afterPath ?? `${voiceBase}/${session.path}/after.md`;
+        const beforePath =
+          session.beforePath ?? `${voiceBase}/${session.path}/before.md`;
+        items.push({
+          id: `session:${session.id}`,
+          title: session.sourceDraftName ?? session.id,
+          subtitle: `session · ${session.status.toLowerCase()}`,
+          target: {
+            kind: "session",
+            voiceProject,
+            sessionId: session.id,
+            afterPath,
+            beforePath,
+            origin: session.origin ?? null,
+            section: session.section ?? null,
+            title: session.sourceDraftName ?? session.id,
+            readOnly: session.status === "finished",
+          },
+        });
+      }
+    }
+
+    // 3. Remaining workspace files
+    for (const node of workspaceFiles) {
+      if (seenPaths.has(node.absPath)) {
+        continue;
+      }
+      seenPaths.add(node.absPath);
+      items.push({
+        id: node.relPath,
+        title: node.name,
+        subtitle: node.relPath,
+        target: { kind: "file", absPath: node.absPath },
+      });
+    }
+
+    return items;
+  };
+
+  const openQuickSwitcher = (): boolean => {
+    const items = buildQuickSwitcherItems();
+    if (workspaceRoot === null && voiceProject === null && items.length === 0) {
+      return false;
+    }
+    closeSearchOverlays();
+    quickSwitcherDialog.open(items);
+    return true;
+  };
+
+  const openVoiceDoc = (filename: string) => {
+    if (voiceProject === null) {
+      return;
+    }
+    const base = voiceProject.replace(/\/+$/, "");
+    void openFile(`${base}/${filename}`);
+  };
+
+  const applyEditorFontSize = () => {
+    shell.style.setProperty("--gl-font-size-editor", `${editorFontSize}px`);
+  };
+
+  const adjustEditorFontSize = (delta: number) => {
+    editorFontSize = Math.max(
+      MIN_EDITOR_FONT_SIZE,
+      Math.min(MAX_EDITOR_FONT_SIZE, editorFontSize + delta),
+    );
+    applyEditorFontSize();
+  };
+
+  const resetEditorFontSize = () => {
+    editorFontSize = DEFAULT_EDITOR_FONT_SIZE;
+    applyEditorFontSize();
+  };
+
+  const setFocusMode = (enabled: boolean) => {
+    if (focusMode === enabled) {
+      return;
+    }
+    focusMode = enabled;
+    if (enabled) {
+      preFocusSidebar = sidebarVisible;
+      preFocusInspector = inspectorVisible;
+      setSidebarVisible(false);
+      setInspectorVisible(false);
+    } else {
+      setSidebarVisible(preFocusSidebar);
+      setInspectorVisible(preFocusInspector);
+    }
+  };
+
+  const buildPaletteCommands = (): PaletteCommandEntry[] => {
+    const mod = platformModLabel();
+    const active = tabManager.getActiveTab();
+    const hasDoc = active !== null;
+    const hasWorkspace = workspaceRoot !== null;
+    const hasVoice = voiceProject !== null;
+    const canSave = Boolean(active && !active.readOnly);
+    const canReplace = Boolean(active && !active.readOnly);
+
+    return [
+      {
+        id: "quick-switcher",
+        name: "Go to File / Session",
+        shortcut: `${mod}+P`,
+        keywords: ["open", "switch", "file", "session"],
+        enabled: hasWorkspace || hasVoice || buildQuickSwitcherItems().length > 0,
+        keepsOverlayFocus: true,
+        run: () => {
+          openQuickSwitcher();
+        },
+      },
+      {
+        id: "folder-search",
+        name: "Search in Workspace",
+        shortcut: `${mod}+Shift+F`,
+        keywords: ["find", "grep", "folder", "files"],
+        enabled: hasWorkspace,
+        keepsOverlayFocus: true,
+        run: () => {
+          openFolderSearch();
+        },
+      },
+      {
+        id: "find",
+        name: "Find in File",
+        shortcut: `${mod}+F`,
+        keywords: ["search"],
+        enabled: hasDoc,
+        keepsOverlayFocus: true,
+        run: () => {
+          openFind(false);
+        },
+      },
+      {
+        id: "find-replace",
+        name: "Find and Replace",
+        shortcut: `${mod}+H`,
+        keywords: ["search", "replace"],
+        enabled: canReplace,
+        keepsOverlayFocus: true,
+        run: () => {
+          openFind(true);
+        },
+      },
+      {
+        id: "save",
+        name: "Save Now",
+        shortcut: `${mod}+S`,
+        enabled: canSave,
+        run: async () => {
+          await saveActiveTab();
+        },
+      },
+      {
+        id: "toggle-autosave",
+        name: "Toggle Auto-save for Workspace Files",
+        enabled: true,
+        run: async () => {
+          await setAutosaveEnabled(!autosaveEnabled);
+        },
+      },
+      {
+        id: "toggle-sidebar",
+        name: "Toggle Sidebar",
+        shortcut: `${mod}+Shift+B`,
+        enabled: true,
+        run: () => {
+          setSidebarVisible(!sidebarVisible);
+        },
+      },
+      {
+        id: "toggle-inspector",
+        name: "Toggle Right Inspector",
+        shortcut: `${mod}+J`,
+        keywords: ["voice", "inspector"],
+        enabled: true,
+        run: () => {
+          setInspectorVisible(!inspectorVisible);
+        },
+      },
+      {
+        id: "toggle-focus",
+        name: "Toggle Focus Mode",
+        shortcut: "F11",
+        enabled: true,
+        run: () => {
+          setFocusMode(!focusMode);
+        },
+      },
+      {
+        id: "mode-write",
+        name: "Switch to Write",
+        enabled: hasDoc,
+        run: () => {
+          setViewMode("write");
+        },
+      },
+      {
+        id: "mode-preview",
+        name: "Switch to Preview",
+        shortcut: `${mod}+Shift+V`,
+        enabled: hasDoc,
+        run: () => {
+          setViewMode("preview");
+        },
+      },
+      {
+        id: "toggle-voice-lens",
+        name: "Toggle Voice Lens",
+        shortcut: `${mod}+L`,
+        enabled: hasDoc,
+        run: () => {
+          setVoiceLensEnabled(!voiceLensEnabled);
+        },
+      },
+      {
+        id: "next-placeholder",
+        name: "Jump to Next Placeholder",
+        shortcut: "F8",
+        enabled: hasDoc,
+        run: () => {
+          jumpNextPlaceholder();
+        },
+      },
+      {
+        id: "finish-session",
+        name: "Finish Edit Session",
+        enabled: canFinishTab(active),
+        keepsOverlayFocus: true,
+        run: async () => {
+          await openFinishSession();
+        },
+      },
+      {
+        id: "rebuild-voice",
+        name: "Rebuild Voice Guide",
+        enabled: hasVoice && !buildingVoice,
+        run: async () => {
+          await buildVoiceGuide();
+        },
+      },
+      {
+        id: "open-rules-checks",
+        name: "Open Rules & Checks",
+        keywords: ["rules", "checks", "studio"],
+        enabled: hasVoice,
+        keepsOverlayFocus: true,
+        run: async () => {
+          await openRulesChecks();
+        },
+      },
+      {
+        id: "open-style-md",
+        name: "Open STYLE.md",
+        enabled: hasVoice,
+        run: () => {
+          openVoiceDoc("STYLE.md");
+        },
+      },
+      {
+        id: "open-audience-md",
+        name: "Open AUDIENCE.md",
+        enabled: hasVoice,
+        run: () => {
+          openVoiceDoc("AUDIENCE.md");
+        },
+      },
+      {
+        id: "open-voice-guide-md",
+        name: "Open voice-guide.md",
+        enabled: hasVoice,
+        run: () => {
+          openVoiceDoc("voice-guide.md");
+        },
+      },
+      {
+        id: "font-size-up",
+        name: "Font Size Up",
+        shortcut: `${mod}+=`,
+        enabled: true,
+        run: () => {
+          adjustEditorFontSize(1);
+        },
+      },
+      {
+        id: "font-size-down",
+        name: "Font Size Down",
+        shortcut: `${mod}+-`,
+        enabled: true,
+        run: () => {
+          adjustEditorFontSize(-1);
+        },
+      },
+      {
+        id: "font-size-reset",
+        name: "Font Size Reset",
+        shortcut: `${mod}+0`,
+        enabled: true,
+        run: () => {
+          resetEditorFontSize();
+        },
+      },
+    ];
+  };
+
+  const openCommandPalette = () => {
+    closeSearchOverlays();
+    commandPaletteDialog.open(buildPaletteCommands());
+  };
+
   const refreshSidebarFromWatcher = async (treeChanged: boolean, voiceDataChanged: boolean) => {
     if (!workspaceRoot) {
       return;
@@ -1573,10 +2111,12 @@ export function mountApp(
       const sessions =
         voiceProject !== null && (voiceDataChanged || treeChanged)
           ? await client.sessionsList({ project: voiceProject })
-          : [];
+          : workspaceSessions;
       if (destroyed) {
         return;
       }
+      workspaceFiles = flattenWorkspaceFiles(tree.nodes);
+      workspaceSessions = sessions;
       const { nodes, expanded } = buildSidebarTree(
         tree,
         sessions,
@@ -1823,6 +2363,9 @@ export function mountApp(
     if (voiceProject !== null) {
       sessions = await client.sessionsList({ project: voiceProject });
     }
+
+    workspaceFiles = flattenWorkspaceFiles(tree.nodes);
+    workspaceSessions = sessions;
 
     const { nodes, expanded } = buildSidebarTree(
       tree,
@@ -2122,25 +2665,83 @@ export function mountApp(
   window.addEventListener("beforeunload", onBeforeUnload);
 
   const onKeyDown = (event: KeyboardEvent) => {
+    if (isComposing(event)) {
+      return;
+    }
     const isMod = event.metaKey || event.ctrlKey;
-    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "s") {
+    const keyLower = event.key.toLowerCase();
+
+    if (isMod && event.shiftKey && !event.altKey && keyLower === "p") {
+      event.preventDefault();
+      openCommandPalette();
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "p") {
+      event.preventDefault();
+      openQuickSwitcher();
+      return;
+    }
+    if (isMod && event.shiftKey && !event.altKey && keyLower === "f") {
+      event.preventDefault();
+      openFolderSearch();
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "f") {
+      event.preventDefault();
+      openFind(false);
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "h") {
+      event.preventDefault();
+      openFind(true);
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "s") {
       event.preventDefault();
       void saveActiveTab();
       return;
     }
-    if (isMod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "v") {
+    if (isMod && event.shiftKey && !event.altKey && keyLower === "b") {
+      event.preventDefault();
+      setSidebarVisible(!sidebarVisible);
+      return;
+    }
+    if (isMod && event.shiftKey && !event.altKey && keyLower === "v") {
       event.preventDefault();
       setViewMode(viewMode === "preview" ? "write" : "preview");
       return;
     }
-    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "j") {
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "j") {
       event.preventDefault();
       setInspectorVisible(!inspectorVisible);
       return;
     }
-    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "l") {
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "l") {
       event.preventDefault();
       setVoiceLensEnabled(!voiceLensEnabled);
+      return;
+    }
+    if (
+      event.key === "F11" ||
+      (isMod && event.shiftKey && !event.altKey && event.key === "Enter")
+    ) {
+      event.preventDefault();
+      setFocusMode(!focusMode);
+      return;
+    }
+    if (isMod && !event.altKey && (event.key === "=" || event.key === "+")) {
+      event.preventDefault();
+      adjustEditorFontSize(1);
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && event.key === "-") {
+      event.preventDefault();
+      adjustEditorFontSize(-1);
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && event.key === "0") {
+      event.preventDefault();
+      resetEditorFontSize();
       return;
     }
     if (
@@ -2167,6 +2768,9 @@ export function mountApp(
     conflictDialog,
     rulesChecksDialog,
     finishDialog,
+    folderSearchDialog,
+    quickSwitcherDialog,
+    commandPaletteDialog,
     toasts,
     statusBar,
     getActiveTabId() {
@@ -2190,6 +2794,10 @@ export function mountApp(
     setAutosaveEnabled,
     judgeActiveTab,
     jumpNextPlaceholder,
+    openFind,
+    openFolderSearch,
+    openQuickSwitcher,
+    openCommandPalette,
     openRulesChecks,
     openFinishSession,
     promoteLearned,
@@ -2211,6 +2819,15 @@ export function mountApp(
     isVoiceLensEnabled() {
       return voiceLensEnabled;
     },
+    isFocusMode() {
+      return focusMode;
+    },
+    setFocusMode,
+    getEditorFontSize() {
+      return editorFontSize;
+    },
+    adjustEditorFontSize,
+    resetEditorFontSize,
     destroy() {
       destroyed = true;
       clearPendingJudgeTimer();
@@ -2223,6 +2840,9 @@ export function mountApp(
       if (workspaceRoot !== null || voiceProject !== null) {
         void client.stopWatching().catch(() => {});
       }
+      commandPaletteDialog.destroy();
+      quickSwitcherDialog.destroy();
+      folderSearchDialog.destroy();
       finishDialog.destroy();
       rulesChecksDialog.destroy();
       conflictDialog.destroy();

@@ -1261,6 +1261,226 @@ body,
   padding: 2px 4px;
 }
 
+/* CodeMirror @codemirror/search Ghostless Find & Replace bar */
+.gl-find-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px;
+  background: var(--gl-bg-subtle);
+  border-bottom: 1px solid var(--gl-border);
+  font-family: var(--gl-font-ui);
+  font-size: 13px;
+}
+
+.gl-find-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.gl-find-row[hidden],
+.gl-find-notice[hidden] {
+  display: none;
+}
+
+.gl-find-input {
+  width: min(220px, 45vw);
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+}
+
+.gl-find-input:focus {
+  outline: 2px solid var(--gl-accent-soft);
+  border-color: var(--gl-accent);
+}
+
+.gl-find-count {
+  min-width: 72px;
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+}
+
+.gl-find-btn {
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--gl-border);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.gl-find-btn:hover:not(:disabled) {
+  background: var(--gl-bg-elevated);
+  border-color: var(--gl-border-strong);
+}
+
+.gl-find-btn[data-active="true"] {
+  background: var(--gl-accent-soft);
+  border-color: var(--gl-accent);
+  color: var(--gl-accent);
+}
+
+.gl-find-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gl-find-btn[hidden] {
+  display: none;
+}
+
+.gl-find-close {
+  margin-inline-start: auto;
+}
+
+.gl-find-notice {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+}
+
+/* UI SDK Command overlays (Folder Search, Quick Switcher, Command Palette) */
+.gl-search-dialog {
+  width: min(580px, calc(100vw - 32px));
+}
+
+.gl-folder-search-dialog {
+  width: min(660px, calc(100vw - 32px));
+}
+
+.gl-command {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+.gl-command-input {
+  width: 100%;
+  height: 34px;
+  padding: 0 10px;
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+  font-size: 14px;
+}
+
+.gl-command-input:focus {
+  outline: 2px solid var(--gl-accent-soft);
+  border-color: var(--gl-accent);
+}
+
+.gl-command-status {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+}
+
+.gl-command-status[hidden],
+.gl-command-empty[hidden] {
+  display: none;
+}
+
+.gl-command-scroll {
+  display: block;
+  max-height: min(360px, 50vh);
+  min-height: 0;
+  position: relative;
+}
+
+.gl-command-scroll ui-scroll-area-viewport {
+  display: block;
+  width: 100%;
+  max-height: min(360px, 50vh);
+  overflow: auto;
+}
+
+.gl-command-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.gl-command-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border-radius: var(--ui-radius);
+  cursor: pointer;
+  color: var(--gl-ink);
+}
+
+.gl-command-item[data-highlighted] {
+  background: var(--gl-accent-soft);
+}
+
+.gl-command-item[aria-disabled="true"] {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.gl-command-item-main {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+
+.gl-command-item-label {
+  font-size: 13px;
+  font-weight: 500;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-command-item-subtitle {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.gl-command-shortcut {
+  flex-shrink: 0;
+  padding: 2px 6px;
+  border: 1px solid var(--gl-border-strong);
+  border-radius: 4px;
+  background: var(--gl-bg-subtle);
+  color: var(--gl-ink-muted);
+  font-family: var(--gl-font-mono);
+  font-size: 11px;
+}
+
+.gl-command-empty {
+  padding: 14px 10px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--gl-ink-muted);
+}
+
+.gl-match-mark {
+  background: var(--gl-warn-bg);
+  color: inherit;
+  border-radius: 2px;
+  padding: 0 1px;
+  font-weight: 600;
+}
+
 /* Narrow tiling-WM fallback */
 @media (max-width: 640px) {
   .gl-sidebar {

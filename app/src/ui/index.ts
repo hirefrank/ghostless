@@ -4,6 +4,26 @@ import "@ui-sdk/core/web.css";
 export { createUiButton } from "./button.ts";
 export type { UiButtonHandle, UiButtonOptions } from "./button.ts";
 
+export {
+  createUiCommand,
+  fuzzyScore,
+  isComposing,
+  matchRanges,
+  matchSegments,
+  rankCommandItems,
+  renderHighlightedText,
+  scoreCommandItem,
+} from "./command.ts";
+export type {
+  MatchRange,
+  MatchSegment,
+  UiCommandFilterMode,
+  UiCommandHandle,
+  UiCommandHighlightMode,
+  UiCommandItemSpec,
+  UiCommandOptions,
+} from "./command.ts";
+
 export { createUiDialog } from "./dialog.ts";
 export type { UiDialogHandle, UiDialogOptions } from "./dialog.ts";
 

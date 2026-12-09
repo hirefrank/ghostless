@@ -23,6 +23,8 @@ export const IPC_COMMANDS = {
   startWatching: "start_watching",
   stopWatching: "stop_watching",
   resolveExternalConflict: "resolve_external_conflict",
+  searchWorkspace: "search_workspace",
+  cancelWorkspaceSearch: "cancel_workspace_search",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -213,6 +215,38 @@ export interface StartWatchingParams {
 export interface ResolveExternalConflictParams {
   readonly docId: string;
   readonly resolution: ConflictResolution;
+}
+
+export interface FolderSearchParams {
+  readonly workspaceRoot: string;
+  readonly voiceProject?: string;
+  readonly showAllFiles?: boolean;
+  readonly query: string;
+  readonly caseSensitive?: boolean;
+  readonly wholeWord?: boolean;
+  readonly maxResults?: number;
+  readonly openBuffers?: Readonly<Record<string, string | null>>;
+  readonly requestId?: number;
+}
+
+export interface FolderSearchMatch {
+  readonly relPath: string;
+  readonly absPath: string;
+  readonly lineNo: number;
+  readonly byteOffset: number;
+  readonly utf16Offset: number;
+  readonly utf16End: number;
+  readonly byteColumn: number;
+  readonly preview: string;
+  readonly sourceLine: string;
+}
+
+export interface FolderSearchResult {
+  readonly requestId: number;
+  readonly query: string;
+  readonly matches: readonly FolderSearchMatch[];
+  readonly cancelled: boolean;
+  readonly truncated: boolean;
 }
 
 export interface ConflictResolveResult {
@@ -612,6 +646,8 @@ export interface IpcClient {
   resolveExternalConflict(
     params: ResolveExternalConflictParams,
   ): Promise<ConflictResolveResult>;
+  searchWorkspace(params: FolderSearchParams): Promise<FolderSearchResult>;
+  cancelWorkspaceSearch(): Promise<number>;
   onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
   onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
@@ -769,6 +805,24 @@ export function createIpcClient(
         docId: params.docId,
         resolution: params.resolution,
       }) as Promise<ConflictResolveResult>;
+    },
+    searchWorkspace(params) {
+      return invoker(IPC_COMMANDS.searchWorkspace, {
+        request: compactRecord({
+          workspaceRoot: params.workspaceRoot,
+          voiceProject: params.voiceProject,
+          showAllFiles: params.showAllFiles,
+          query: params.query,
+          caseSensitive: params.caseSensitive,
+          wholeWord: params.wholeWord,
+          maxResults: params.maxResults,
+          openBuffers: params.openBuffers,
+          requestId: params.requestId,
+        }),
+      }) as Promise<FolderSearchResult>;
+    },
+    cancelWorkspaceSearch() {
+      return invoker(IPC_COMMANDS.cancelWorkspaceSearch) as Promise<number>;
     },
     onStudioEvent(handler) {
       return subscribe(STUDIO_EVENTS.event, (payload) => {

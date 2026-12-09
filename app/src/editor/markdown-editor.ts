@@ -1,6 +1,6 @@
 import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
-import { highlightSelectionMatches, openSearchPanel, searchKeymap } from "@codemirror/search";
+import { highlightSelectionMatches } from "@codemirror/search";
 import { Compartment, EditorState } from "@codemirror/state";
 import {
   drawSelection,
@@ -9,6 +9,13 @@ import {
   keymap,
   placeholder as cmPlaceholder,
 } from "@codemirror/view";
+import {
+  closeGhostlessFind,
+  ghostlessSearchExtension,
+  openGhostlessFind,
+  searchPanelOpen,
+  type OpenFindOptions,
+} from "./find-bar.ts";
 import { markdownDecorationsExtension } from "./markdown-decor.ts";
 import { markdownEditKeymap } from "./markdown-edit.ts";
 import {
@@ -32,6 +39,7 @@ export interface MarkdownEditorOptions {
   ariaLabel?: string;
   onChange?: (doc: string) => void;
   onCursorChange?: (cursor: CursorPosition) => void;
+  onSearchClose?: () => void;
 }
 
 export interface MarkdownEditorHandle {
@@ -42,7 +50,9 @@ export interface MarkdownEditorHandle {
   setVoiceLens(input: VoiceLensInput): void;
   selectRange(from: number, to: number): boolean;
   getCursor(): CursorPosition;
-  openSearch(): boolean;
+  openSearch(options?: OpenFindOptions): boolean;
+  closeSearch(): boolean;
+  isSearchOpen(): boolean;
   focus(): void;
   destroy(): void;
 }
@@ -84,7 +94,10 @@ export function createMarkdownEditor(
     ),
     voiceLensExtension(),
     markdownEditKeymap(),
-    keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
+    ghostlessSearchExtension(
+      options.onSearchClose ? { onClose: options.onSearchClose } : {},
+    ),
+    keymap.of([...defaultKeymap, ...historyKeymap]),
     readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly ?? false)),
     EditorView.contentAttributes.of({
       "aria-label": options.ariaLabel ?? "Markdown editor",
@@ -152,8 +165,14 @@ export function createMarkdownEditor(
     getCursor() {
       return cursorFromState(view.state);
     },
-    openSearch() {
-      return openSearchPanel(view);
+    openSearch(searchOpts?: OpenFindOptions) {
+      return openGhostlessFind(view, searchOpts);
+    },
+    closeSearch() {
+      return closeGhostlessFind(view);
+    },
+    isSearchOpen() {
+      return searchPanelOpen(view.state);
     },
     focus() {
       view.focus();

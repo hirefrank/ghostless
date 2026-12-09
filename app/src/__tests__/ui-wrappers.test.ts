@@ -1,12 +1,17 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createUiButton,
+  createUiCommand,
   createUiDialog,
   createUiScrollArea,
   createUiTabs,
   createUiToastRegion,
   createUiToolbar,
   createUiTree,
+  fuzzyScore,
+  matchRanges,
+  matchSegments,
+  rankCommandItems,
 } from "../ui/index.ts";
 
 afterEach(() => {
@@ -224,6 +229,77 @@ describe("UI SDK wrappers", () => {
     expect(region.getToasts()).toHaveLength(0);
 
     region.destroy();
+  });
+
+  it("renders createUiCommand with fuzzyScore ranking, matchSegments marks, and disabled-item skipping", () => {
+    const onSelect = vi.fn();
+    const cmd = createUiCommand({
+      inputLabel: "Search commands",
+      placeholder: "Type a command",
+      onSelect,
+    });
+    document.body.appendChild(cmd.element);
+
+    cmd.setItems([
+      { id: "disabled-first", label: "Finish Edit Session", disabled: true },
+      { id: "save", label: "Save Now", shortcut: "Ctrl+S" },
+      { id: "preview", label: "Switch to Preview", shortcut: "Ctrl+Shift+V" },
+    ]);
+
+    expect(cmd.element.tagName.toLowerCase()).toBe("ui-command");
+    // Initial highlight skips the disabled first item.
+    expect(cmd.getHighlightedId()).toBe("save");
+
+    // Disabled item remains visible with aria-disabled="true" and ignores clicks.
+    const disabledRow = cmd.list.querySelector<HTMLElement>(
+      '[data-item-id="disabled-first"]',
+    );
+    expect(disabledRow?.getAttribute("aria-disabled")).toBe("true");
+    disabledRow?.click();
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // ArrowDown moves to next enabled item and wraps skipping disabled items.
+    cmd.input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(cmd.getHighlightedId()).toBe("preview");
+    cmd.input.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowDown", bubbles: true }));
+    expect(cmd.getHighlightedId()).toBe("save");
+
+    // IME composing Enter must not activate an item.
+    const composingEnter = new KeyboardEvent("keydown", { key: "Enter", bubbles: true });
+    Object.defineProperty(composingEnter, "isComposing", { value: true });
+    cmd.input.dispatchEvent(composingEnter);
+    expect(onSelect).not.toHaveBeenCalled();
+
+    // Normal Enter selects highlighted enabled item.
+    cmd.input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    expect(onSelect).toHaveBeenCalledWith(expect.objectContaining({ id: "save" }));
+
+    // Fuzzy filtering highlights matched segments in <mark>.
+    cmd.setQuery("prv");
+    const visible = cmd.getVisibleItems();
+    expect(visible.map((item) => item.id)).toEqual(["preview"]);
+    const marks = Array.from(cmd.list.querySelectorAll("mark.gl-match-mark")).map(
+      (el) => el.textContent,
+    );
+    expect(marks.join("").toLowerCase()).toBe("prv");
+
+    // Direct fuzzyScore + matchSegments helpers exported via src/ui/.
+    expect(fuzzyScore("answers.md", "ans")).toBeGreaterThan(0);
+    expect(fuzzyScore("answers.md", "xyz")).toBe(0);
+    const segments = matchSegments("Switch to Preview", matchRanges("Switch to Preview", "prv", "fuzzy"));
+    expect(segments.some((s) => s.match)).toBe(true);
+
+    // rankCommandItems favors basename/label match over path-only match.
+    const ranked = rankCommandItems(
+      [
+        { id: "legacy/scripts/ai_tells.py", label: "ai_tells.py", subtitle: "legacy/scripts/ai_tells.py" },
+        { id: "seeds/update-your-story/answers.md", label: "answers.md", subtitle: "seeds/update-your-story/answers.md" },
+      ],
+      "ans",
+    );
+    expect(ranked[0]?.id).toBe("seeds/update-your-story/answers.md");
+
+    cmd.destroy();
   });
 
   it("isolates all @ui-sdk imports strictly inside src/ui/", () => {

@@ -18,11 +18,11 @@ use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
 use ghostless_studio::{
     BridgeBuildSummary, BridgeNoteSaveResult, ChecksDecideRequest, ChecksSummary,
     ConflictResolution, ConflictResolveResult, DocumentChangeAck, DocumentRegistration,
-    FlushReason, FlushReport, JsonMap, JsonValue, OpenFileResponse, PingResponse, PromoteRequest,
-    RecoveryEntry, ResolveProjectResponse, RuleSummary, RulesDecideRequest, SaveFileRequest,
-    SaveFileResponse, SaveNoteRequest, SessionFinishRequest, SessionListItem,
-    SessionSnapshotRequest, SessionStartRequest, StudioError, StudioJudgeResponse, StudioService,
-    WorkspaceTree,
+    FlushReason, FlushReport, FolderSearchRequest, FolderSearchResult, JsonMap, JsonValue,
+    OpenFileResponse, PingResponse, PromoteRequest, RecoveryEntry, ResolveProjectResponse,
+    RuleSummary, RulesDecideRequest, SaveFileRequest, SaveFileResponse, SaveNoteRequest,
+    SessionFinishRequest, SessionListItem, SessionSnapshotRequest, SessionStartRequest,
+    StudioError, StudioJudgeResponse, StudioService, WorkspaceTree,
 };
 use tauri::{Emitter, Manager};
 
@@ -345,6 +345,19 @@ fn resolve_external_conflict(
     service.resolve_external_conflict(&doc_id, resolution)
 }
 
+#[tauri::command]
+fn search_workspace(
+    service: tauri::State<'_, StudioService>,
+    request: FolderSearchRequest,
+) -> Result<FolderSearchResult, StudioError> {
+    service.search_workspace(&request)
+}
+
+#[tauri::command]
+fn cancel_workspace_search(service: tauri::State<'_, StudioService>) -> u64 {
+    service.cancel_workspace_search()
+}
+
 fn run_gui(launch: LaunchOptions) {
     apply_linux_dmabuf_guard();
 
@@ -404,6 +417,8 @@ fn run_gui(launch: LaunchOptions) {
             start_watching,
             stop_watching,
             resolve_external_conflict,
+            search_workspace,
+            cancel_workspace_search,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");

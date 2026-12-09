@@ -24,6 +24,9 @@ use crate::judge::{
     StatsCache, StudioJudgeResponse, build_voice_with_cache, judge_text_with_cache,
 };
 use crate::recovery::{RecoveryEntry, default_lock_dir, default_recovery_dir};
+use crate::search::{
+    FolderSearchRequest, FolderSearchResult, SearchController, search_workspace_with_cancel,
+};
 use crate::voice::{
     ChecksDecideRequest, PromoteRequest, RulesDecideRequest, SaveNoteRequest, SessionFinishRequest,
     SessionSnapshotRequest, SessionStartRequest, checks_decide_with_lock_dir, checks_list,
@@ -58,6 +61,7 @@ impl Inner {
 pub struct StudioService {
     inner: Arc<(Mutex<Inner>, Condvar)>,
     judge_cache: Arc<Mutex<StatsCache>>,
+    search_controller: SearchController,
     lock_dir: PathBuf,
     timer_thread: Option<thread::JoinHandle<()>>,
 }
@@ -92,6 +96,7 @@ impl StudioService {
         Self {
             inner,
             judge_cache: Arc::new(Mutex::new(StatsCache::new())),
+            search_controller: SearchController::new(),
             lock_dir,
             timer_thread,
         }
@@ -449,6 +454,25 @@ impl StudioService {
         request: &SaveNoteRequest,
     ) -> Result<BridgeNoteSaveResult, StudioError> {
         save_note_with_lock_dir(request, &self.lock_dir)
+    }
+
+    /// Run a cancellable workspace folder search on the isolated search lane.
+    ///
+    /// Starting a new search automatically cancels any previous in-flight search.
+    pub fn search_workspace(
+        &self,
+        request: &FolderSearchRequest,
+    ) -> Result<FolderSearchResult, StudioError> {
+        let token = self.search_controller.begin(request.request_id);
+        let outcome =
+            search_workspace_with_cancel(request, token.request_id, || token.is_cancelled());
+        self.search_controller.finish(&token);
+        outcome
+    }
+
+    /// Cancel any in-flight workspace folder search and return the new sequence token.
+    pub fn cancel_workspace_search(&self) -> u64 {
+        self.search_controller.cancel()
     }
 
     /// Return `(hits, misses)` for the in-process mtime stats cache.

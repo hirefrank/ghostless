@@ -14,6 +14,7 @@ pub mod fs_policy;
 pub mod judge;
 pub mod recovery;
 pub mod runtime;
+pub mod search;
 pub mod voice;
 pub mod watcher;
 pub mod workspace;
@@ -46,6 +47,11 @@ pub use recovery::{
     lock_path_for, read_recovery, recovery_path_for, with_path_lock, write_recovery,
 };
 pub use runtime::{EventSink, StudioService};
+pub use search::{
+    DEFAULT_MAX_SEARCH_RESULTS, FolderSearchMatch, FolderSearchRequest, FolderSearchResult,
+    MAX_SEARCH_FILE_BYTES, SEARCH_READ_CHUNK_BYTES, SearchController, SearchToken, match_ranges,
+    search_workspace_with_cancel, utf8_byte_to_utf16,
+};
 pub use serde_json::{Map as JsonMap, Value as JsonValue};
 pub use voice::{
     ChecksDecideRequest, PromoteRequest, RulesDecideRequest, SaveNoteRequest, SessionFinishRequest,

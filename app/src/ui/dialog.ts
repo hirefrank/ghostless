@@ -94,6 +94,10 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
   };
 
   const setOpen = (next: boolean) => {
+    if (next) {
+      content.hidden = false;
+      backdrop.hidden = false;
+    }
     if (typeof root.api?.setOpen === "function") {
       root.api.setOpen(next);
     } else {
@@ -102,6 +106,17 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
     root.toggleAttribute("open", next);
     content.hidden = !next;
     backdrop.hidden = !next;
+    if (next && content.hasAttribute("popover")) {
+      try {
+        if (!content.matches(":popover-open")) {
+          content.showPopover();
+        }
+      } catch {
+        // Fallback for environments (e.g. jsdom) without Popover API support where
+        // the UA `[popover]:not(:popover-open)` rule forces `display: none`.
+        content.removeAttribute("popover");
+      }
+    }
     syncOpenState(next);
   };
 

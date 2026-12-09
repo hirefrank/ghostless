@@ -314,6 +314,26 @@ describe("Typed IPC client", () => {
     await client.stopWatching();
     expect(invoker).toHaveBeenLastCalledWith("stop_watching");
 
+    await client.searchWorkspace({
+      workspaceRoot: "/w",
+      voiceProject: "/w/voice",
+      query: "café",
+      openBuffers: { "/w/essay.md": "dirty café" },
+      requestId: 5,
+    });
+    expect(invoker).toHaveBeenLastCalledWith("search_workspace", {
+      request: {
+        workspaceRoot: "/w",
+        voiceProject: "/w/voice",
+        query: "café",
+        openBuffers: { "/w/essay.md": "dirty café" },
+        requestId: 5,
+      },
+    });
+
+    await client.cancelWorkspaceSearch();
+    expect(invoker).toHaveBeenLastCalledWith("cancel_workspace_search");
+
     const received: StudioEvent[] = [];
     const unlisten = await client.onStudioEvent((ev) => received.push(ev));
     expect(subscribe).toHaveBeenCalledWith(STUDIO_EVENTS.event, expect.any(Function));
