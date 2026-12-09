@@ -14,6 +14,10 @@ GOLDEN_DIR = ROOT / "fixtures" / "golden"
 
 
 class GoldenOracleTests(unittest.TestCase):
+    @unittest.skipIf(
+        os.name == "nt",
+        "Goldens are recorded for macOS/Linux only; Windows is dropped per docs/TAURI_PLAN.md.",
+    )
     def test_committed_goldens_match_python_oracle(self) -> None:
         self.assertTrue(CAPTURE.is_file(), f"Missing capture script: {CAPTURE}")
         golden_files = sorted(GOLDEN_DIR.glob("*.json"))

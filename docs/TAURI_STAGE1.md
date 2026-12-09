@@ -57,6 +57,7 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 2. **CLI usage error wording (`error_unknown_command`, `error_missing_judge_arg`, `error_save_missing_flag`):** `clap` error phrasing differs from `argparse` stderr strings. Exit code `2` and non-empty stderr are verified in `crates/cli/tests/boundary.rs`.
 3. **Malformed JSON syntax error string (`bridge_malformed_json`):** `serde_json` parse error wording differs from Python `json.JSONDecodeError`, while the NDJSON error envelope (`{"id":null,"ok":false,"error":"..."}`) and all protocol-level error strings (`bridge_protocol_errors`) match byte-for-byte.
 4. **Remaining unported modules (3 full + 1 partial):** `harness` (maintenance commands `install-skills`/`setup`/`update`/`doctor`/`agents`/`routing`/`reset`/`uninstall`), `updatecheck`, and `launch` / GUI-entry commands (`edit`, `sessions --open`) remain for 1c / Step 2.
+5. **Windows goldens:** goldens are not checked on Windows (dropped from the product per [docs/TAURI_PLAN.md](TAURI_PLAN.md)).
 
 ## Next milestone (1c)
 
