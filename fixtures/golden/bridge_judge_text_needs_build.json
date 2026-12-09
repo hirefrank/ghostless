@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_judge_text_needs_build",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"needsBuild\":true,\"error\":\"No voice-stats.json yet. Run build first.\"}}\n",
+  "written_files": []
+}

@@ -1,0 +1,56 @@
+{
+  "argv": [
+    "init",
+    "{TMP}/new-voice"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "init_empty_dir",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Created <TMP>/new-voice\n  manifest.json\n  corpus/gold  corpus/silver  corpus/bronze  corpus/spoken\n  transcripts/  gold/  sessions/  holdouts/\nGit: created local history at <TMP>/new-voice (no remote, nothing pushed).\n  Nothing was staged or committed. Commit when you choose.\nNext:\n  Put your own writing in corpus/gold (best), corpus/silver, and corpus/bronze.\n  Put transcripts of your speech in corpus/spoken (your lines only).\n  Optionally add STYLE.md (what a piece must prove) and AUDIENCE.md (who reads it).\n  ghostless build\n",
+  "written_files": [
+    {
+      "content": "# ghostless: voice-data repository\n# Tracked on purpose: manifest.json, rules.json, checks.json, corpus/, transcripts/, gold/,\n# sessions/, holdouts/, and the optional STYLE.md and AUDIENCE.md. Everything\n# below is generated, temporary, or raw media.\nvoice-stats.json\nvoice-guide.md\nvoice-guide.paste.md\n*.paste.md\nedits-summary.md\nedits-summary.json\n/stats/\n/exports/\n/drafts/\n\n# Temporary and editor files\n*.tmp\n*.swp\n*.swo\n*~\n*.bak\n.DS_Store\nThumbs.db\n\n# Raw media. Keep the transcript, not the recording.\n/raw/\n*.wav\n*.mp3\n*.m4a\n*.aac\n*.flac\n*.ogg\n*.opus\n*.aiff\n*.aif\n*.caf\n*.mp4\n*.mov\n*.mkv\n*.webm\n",
+      "path": "new-voice/.gitignore"
+    },
+    {
+      "content": "",
+      "path": "new-voice/corpus/bronze/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/corpus/gold/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/corpus/silver/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/corpus/spoken/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/gold/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/holdouts/.gitkeep"
+    },
+    {
+      "content": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\n    \"gold\": 3.0,\n    \"silver\": 1.0,\n    \"bronze\": 0.5,\n    \"edited\": 0.5\n  },\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n",
+      "path": "new-voice/manifest.json"
+    },
+    {
+      "content": "",
+      "path": "new-voice/sessions/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "new-voice/transcripts/.gitkeep"
+    }
+  ]
+}

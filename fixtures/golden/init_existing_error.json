@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "init",
+    "{PROJECT}"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "init_existing_error",
+  "setup": "sample",
+  "stderr": "ghostless: <TMP>/project/manifest.json already exists. Pass --force to rewrite the manifest defaults.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

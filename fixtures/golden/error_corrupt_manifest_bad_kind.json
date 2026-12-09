@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "build",
+    "--project",
+    "{TMP}/bad-kind"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {
+    "bad-kind/manifest.json": "{\"kind\": \"other\", \"version\": 1}\n"
+  },
+  "name": "error_corrupt_manifest_bad_kind",
+  "setup": "empty",
+  "stderr": "ghostless: Not a ghostless project: <TMP>/bad-kind\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

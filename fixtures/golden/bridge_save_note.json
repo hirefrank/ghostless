@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_save_note",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n{\"id\":2,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"path\":\"<TMP>/project/STYLE.md\",\"created\":true,\"appended\":true}}\n{\"id\":2,\"ok\":true,\"result\":{\"path\":\"<TMP>/project/STYLE.md\",\"created\":false,\"appended\":false}}\n",
+  "written_files": [
+    {
+      "content": "# Style\n\n- <TODAY> Every claim needs a source.\n",
+      "path": "project/STYLE.md"
+    }
+  ]
+}

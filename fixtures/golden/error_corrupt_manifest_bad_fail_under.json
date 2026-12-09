@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "build",
+    "--project",
+    "{TMP}/bad-fail"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {
+    "bad-fail/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"failUnder\": 999}\n"
+  },
+  "name": "error_corrupt_manifest_bad_fail_under",
+  "setup": "empty",
+  "stderr": "ghostless: <TMP>/bad-fail/manifest.json: failUnder must be between 0 and 100.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

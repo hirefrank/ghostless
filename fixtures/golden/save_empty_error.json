@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "save",
+    "--style",
+    "   "
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "save_empty_error",
+  "setup": "sample",
+  "stderr": "ghostless: The rule text must not be empty.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

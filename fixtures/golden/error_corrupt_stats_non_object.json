@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "judge",
+    "{PROJECT}/drafts/closer.md"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {
+    "project/voice-stats.json": "[]\n"
+  },
+  "name": "error_corrupt_stats_non_object",
+  "setup": "sample",
+  "stderr": "ghostless: voice-stats.json is unreadable. Run ghostless build.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

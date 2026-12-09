@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "judge",
+    "{PROJECT}/drafts/closer.md",
+    "--section",
+    "missing"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "judge_unknown_section_error",
+  "setup": "sample_built",
+  "stderr": "ghostless: No targets for section 'missing'. Known sections: archive, notes.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

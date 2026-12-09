@@ -139,6 +139,20 @@ def _capture_case(case: dict[str, object]) -> dict[str, object]:
             prep = _run_python_cli(["build"], cwd=project_dir, env=env)
             if prep.returncode != 0:
                 raise RuntimeError(f"setup build failed for {name}: {prep.stderr.decode('utf-8', 'replace')}")
+        elif setup == "sample_stale":
+            shutil.copytree(SAMPLE_VOICE, project_dir)
+            cwd = project_dir
+            prep = _run_python_cli(["build"], cwd=project_dir, env=env)
+            if prep.returncode != 0:
+                raise RuntimeError(f"setup build failed for {name}: {prep.stderr.decode('utf-8', 'replace')}")
+            stats_mtime = (project_dir / "voice-stats.json").stat().st_mtime_ns
+            desk = project_dir / "corpus" / "gold" / "notes" / "desk.md"
+            desk.write_text(
+                desk.read_text(encoding="utf-8") + "\nI add one fresh line.\n",
+                encoding="utf-8",
+            )
+            newer = stats_mtime + 10_000_000_000
+            os.utime(desk, ns=(newer, newer))
         elif setup == "sample_from_empty":
             shutil.copytree(SAMPLE_VOICE, project_dir)
             empty_dir.mkdir(parents=True, exist_ok=True)

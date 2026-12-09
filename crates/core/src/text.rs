@@ -277,6 +277,11 @@ fn words_clean(cleaned: &str) -> Vec<String> {
         .collect()
 }
 
+/// Extract words directly from already-cleaned text using `WORD_RE`.
+pub fn raw_words(cleaned: &str) -> Vec<String> {
+    words_clean(cleaned)
+}
+
 /// Extract prose words from raw text.
 pub fn words(text: &str) -> Vec<String> {
     words_clean(&strip_non_prose(text))

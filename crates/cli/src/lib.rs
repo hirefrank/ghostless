@@ -1,16 +1,35 @@
 //! `ghostless` command-line interface backed by `ghostless-core`.
 
 pub mod bridge;
+pub mod format;
 
+use std::env;
 use std::ffi::OsString;
-use std::path::PathBuf;
+use std::fs;
+use std::io::{self, Read};
+use std::path::{Path, PathBuf};
 
-use clap::{CommandFactory, Parser, Subcommand};
+use clap::{ArgGroup, CommandFactory, Parser, Subcommand};
+use serde_json::{Map, Value};
 
 use ghostless_core::CoreError;
+use ghostless_core::build::{build_voice, stale_inputs};
+use ghostless_core::checks::{checks_summary, confirm_check, reject_check, write_pair_checks};
+use ghostless_core::export::write_export;
+use ghostless_core::io::{JsonStyle, to_python_json};
+use ghostless_core::judge::{JudgeOptions, format_report, judge_text};
+use ghostless_core::learn::{LearnEditArgs, learn_edit, promote_final};
 use ghostless_core::paths::{
-    data_home, find_project_with_source, set_default_project, suite_root, version,
+    data_home, find_project, find_project_with_source, resolve_path, set_default_project,
+    suite_root, version,
 };
+use ghostless_core::project::{
+    TRACKED_PATHS, discover, ensure_local_git, init_project, load_manifest, migrate_project,
+    placement_for, read_provenance, save_note, sorted_gold_metas,
+};
+use ghostless_core::rules::{confirm_rule, reject_rule, retire_rule, rules_summary};
+use ghostless_core::schema::{Kind, PyNumber, Tier};
+use ghostless_core::sessions::{finish_session, list_sessions, snapshot_session, start_session};
 
 #[derive(Debug, Parser)]
 #[command(
@@ -71,7 +90,7 @@ enum Command {
         after: PathBuf,
         #[arg(long)]
         section: Option<String>,
-        #[arg(long, default_value = "ai-first")]
+        #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
         origin: String,
         #[arg(long)]
         model: Option<String>,
@@ -99,7 +118,7 @@ enum Command {
         draft: PathBuf,
         #[arg(long)]
         section: Option<String>,
-        #[arg(long, default_value = "ai-first")]
+        #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
         origin: String,
         #[arg(long = "source")]
         sources: Vec<String>,
@@ -113,7 +132,7 @@ enum Command {
         draft: PathBuf,
         #[arg(long)]
         section: Option<String>,
-        #[arg(long, default_value = "ai-first")]
+        #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
         origin: String,
         #[arg(long = "source")]
         sources: Vec<String>,
@@ -154,6 +173,7 @@ enum Command {
         project: Option<PathBuf>,
     },
     /// Append a confirmed editorial rule to STYLE.md or AUDIENCE.md
+    #[command(group(ArgGroup::new("note_kind").required(true).args(["style", "audience"])))]
     Save {
         #[arg(long, conflicts_with = "audience")]
         style: Option<String>,
@@ -173,7 +193,7 @@ enum Command {
     },
     /// Review, confirm, reject, or retire voice rules mined from your edits
     Rules {
-        #[arg(default_value = "list")]
+        #[arg(default_value = "list", value_parser = ["list", "confirm", "reject", "retire"])]
         action: String,
         rule_id: Option<String>,
         #[arg(long)]
@@ -187,7 +207,7 @@ enum Command {
     },
     /// Review, confirm, or reject yes/no checks saved from an edit
     Checks {
-        #[arg(default_value = "list")]
+        #[arg(default_value = "list", value_parser = ["list", "confirm", "reject", "add"])]
         action: String,
         target: Option<String>,
         #[arg(long)]
@@ -269,6 +289,128 @@ where
 fn dispatch(command: Command) -> Result<i32, CoreError> {
     match command {
         Command::Bridge => Ok(bridge::serve_stdio()),
+        Command::Init {
+            directory,
+            here,
+            force,
+            no_git,
+        } => cmd_init(directory, here, force, no_git),
+        Command::Migrate { project, no_git } => cmd_migrate(project.as_deref(), no_git),
+        Command::Build { project, json } => cmd_build(project.as_deref(), json),
+        Command::Judge {
+            draft,
+            section,
+            project,
+            json,
+        } => cmd_judge(&draft, section.as_deref(), project.as_deref(), json),
+        Command::Learn {
+            before,
+            after,
+            section,
+            origin,
+            model,
+            tool,
+            promote,
+            date,
+            checks,
+            project,
+        } => cmd_learn(
+            project.as_deref(),
+            &LearnEditArgs {
+                before: &before,
+                after: &after,
+                section: section.as_deref(),
+                origin: &origin,
+                date: date.as_deref(),
+                model: model.as_deref(),
+                tool: tool.as_deref(),
+                promote,
+                checks: &checks,
+            },
+        ),
+        Command::Promote {
+            slug,
+            demote,
+            project,
+        } => cmd_promote(project.as_deref(), &slug, demote),
+        Command::Start {
+            draft,
+            section,
+            origin,
+            sources,
+            json,
+            project,
+        } => cmd_start(
+            project.as_deref(),
+            &draft,
+            section.as_deref(),
+            &origin,
+            &sources,
+            json,
+        ),
+        Command::Finish {
+            final_path,
+            session,
+            note,
+            checks,
+            json,
+            project,
+        } => cmd_finish(
+            project.as_deref(),
+            final_path.as_deref(),
+            session.as_deref(),
+            note.as_deref(),
+            &checks,
+            json,
+        ),
+        Command::Sessions {
+            open,
+            json,
+            project,
+        } => cmd_sessions(project.as_deref(), open.as_deref(), json),
+        Command::Snapshot { session, project } => cmd_snapshot(project.as_deref(), &session),
+        Command::Save {
+            style,
+            audience,
+            project,
+        } => cmd_save(project.as_deref(), style.as_deref(), audience.as_deref()),
+        Command::Export {
+            excerpts,
+            out,
+            project,
+        } => cmd_export(project.as_deref(), excerpts, out.as_deref()),
+        Command::Rules {
+            action,
+            rule_id,
+            section,
+            make_global,
+            json,
+            project,
+        } => cmd_rules(
+            project.as_deref(),
+            &action,
+            rule_id.as_deref(),
+            section.as_deref(),
+            make_global,
+            json,
+        ),
+        Command::Checks {
+            action,
+            target,
+            text,
+            section,
+            make_global,
+            json,
+            project,
+        } => cmd_checks(
+            project.as_deref(),
+            &action,
+            target.as_deref(),
+            text.as_deref(),
+            section.as_deref(),
+            make_global,
+            json,
+        ),
         Command::Locate => {
             let (project, source) = find_project_with_source(None)?;
             println!("{} (via {source})", project.display());
@@ -305,5 +447,753 @@ fn dispatch(command: Command) -> Result<i32, CoreError> {
             "Command {:?} is not yet ported to Rust.",
             other
         ))),
+    }
+}
+
+fn cmd_init(
+    directory: Option<PathBuf>,
+    here: bool,
+    force: bool,
+    no_git: bool,
+) -> Result<i32, CoreError> {
+    if here && directory.is_some() {
+        eprintln!("ghostless: pass either a directory or --here.");
+        return Ok(2);
+    }
+    let dir = if here {
+        env::current_dir()?
+    } else if let Some(d) = directory {
+        d
+    } else {
+        env::current_dir()?.join("voice")
+    };
+    let created = init_project(&dir, force, false)?;
+    println!("Created {}", resolve_path(&created).display());
+    println!("  manifest.json");
+    println!("  corpus/gold  corpus/silver  corpus/bronze  corpus/spoken");
+    println!("  transcripts/  gold/  sessions/  holdouts/");
+    report_git(&created, no_git)?;
+    println!("Next:");
+    println!("  Put your own writing in corpus/gold (best), corpus/silver, and corpus/bronze.");
+    println!("  Put transcripts of your speech in corpus/spoken (your lines only).");
+    println!("  Optionally add STYLE.md (what a piece must prove) and AUDIENCE.md (who reads it).");
+    println!("  ghostless build");
+    Ok(0)
+}
+
+fn cmd_migrate(project: Option<&Path>, no_git: bool) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let result = migrate_project(&root)?;
+    println!("Voice data: {}", root.display());
+    if result.legacy_removed {
+        println!(
+            "  .gitignore: removed the v0.1 block that kept corpus/, transcripts/, and gold/ out of Git"
+        );
+    }
+    if result.changed {
+        println!(
+            "  .gitignore: now tracks writing and ignores generated files, drafts, and raw media"
+        );
+    } else {
+        println!("  .gitignore: already on the voice-data layout");
+    }
+    if !result.created.is_empty() {
+        println!("  created {}", result.created.join(", "));
+    }
+    let (gold_count, edited_count) = learned_placements(&root);
+    if gold_count > 0 || edited_count > 0 {
+        println!(
+            "  gold/: {gold_count} pair(s) stay gold, {edited_count} AI-first pair(s) are measured as edited"
+        );
+        if edited_count > 0 {
+            println!("  Promote one you stand behind: ghostless promote <slug>");
+        }
+    }
+    let state = report_git(&root, no_git)?;
+    println!("Nothing was staged, committed, or pushed, and no remote was added.");
+    if matches!(state.as_deref(), Some("created" | "existing")) {
+        println!("Next, review what Git would track, then add it on purpose:");
+        println!("  cd {}", root.display());
+        println!("  git status");
+        println!("  git add -- {}", TRACKED_PATHS.join(" "));
+        println!("  git commit -m \"Start voice-data history\"");
+        println!("Optional private remote. Pushing sends your writing to that host:");
+        println!("  git remote add origin <private-repo-url>");
+        println!("  git push -u origin HEAD");
+    } else if let Some(parent) = state.as_deref().and_then(|s| s.strip_prefix("parent:")) {
+        println!("Next, review in the parent repository at {parent}:");
+        println!("  cd {}", root.display());
+        println!("  git status");
+        println!("  git add -- {}", TRACKED_PATHS.join(" "));
+        println!("Do not add a remote here; that would attach to the parent repository.");
+    }
+    Ok(0)
+}
+
+fn report_git(root: &Path, skip: bool) -> Result<Option<String>, CoreError> {
+    if skip {
+        println!("Git: skipped (--no-git). No repository was created.");
+        return Ok(None);
+    }
+    let state = ensure_local_git(root)?;
+    match state.as_str() {
+        "created" => {
+            println!(
+                "Git: created local history at {} (no remote, nothing pushed).",
+                root.display()
+            );
+        }
+        "existing" => {
+            println!(
+                "Git: using the existing local repository at {} (no remote, nothing pushed).",
+                root.display()
+            );
+        }
+        "unavailable" => {
+            println!("Git: unavailable; install git to version this voice data.");
+        }
+        other => {
+            if let Some(parent) = other.strip_prefix("parent:") {
+                println!(
+                    "Git: {} is inside the existing repository at {parent}; no nested repository was created.",
+                    root.display()
+                );
+            } else {
+                println!("Git: {other}");
+            }
+        }
+    }
+    println!("  Nothing was staged or committed. Commit when you choose.");
+    Ok(Some(state))
+}
+
+fn cmd_build(project: Option<&Path>, as_json: bool) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let stats = build_voice(&root)?;
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&stats, JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        println!("{}", format::format_build(&root, &stats));
+    }
+    Ok(0)
+}
+
+fn cmd_judge(
+    draft_path: &Path,
+    section: Option<&str>,
+    project: Option<&Path>,
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    if !draft_path.is_file() {
+        eprintln!("ghostless: draft not found: {}", draft_path.display());
+        return Ok(2);
+    }
+    let stats = load_stats(&root)?;
+    let stale = stale_inputs(&root);
+    warn_if_stale(&stale);
+    let manifest = load_manifest(&root)?;
+    let mut overrides_map = Map::new();
+    for (k, v) in &manifest.overrides {
+        if let Some(num) = serde_json::Number::from_f64(*v) {
+            overrides_map.insert(k.clone(), Value::Number(num));
+        }
+    }
+    let draft_text = fs::read_to_string(draft_path)?;
+    let opts = JudgeOptions {
+        section,
+        fail_under: manifest.fail_under,
+        overrides: Some(&overrides_map),
+        placeholder: Some(&manifest.placeholder),
+    };
+    let mut report = judge_text(&draft_text, &stats, &opts)?;
+    report.stale = Some(!stale.is_empty());
+    report.stale_sources = Some(stale);
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&report, JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        print!("{}", format_report(&report));
+    }
+    Ok(if report.ok { 0 } else { 1 })
+}
+
+fn cmd_learn(project: Option<&Path>, args: &LearnEditArgs<'_>) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let result = learn_edit(&root, args)?;
+    let slug = result.get("slug").and_then(Value::as_str).unwrap_or("");
+    let Some(meta) = result.get("meta").and_then(Value::as_object) else {
+        eprintln!("Stored gold/{slug}");
+        return Ok(0);
+    };
+    println!("gold/{slug}");
+    let section = meta
+        .get("section")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unsectioned");
+    println!(
+        "  origin {}  section {section}",
+        display_val(meta.get("origin"))
+    );
+    let model = result
+        .get("model")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    let tool = result
+        .get("tool")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty());
+    if model.is_some() || tool.is_some() {
+        let m = model.unwrap_or("unnamed model");
+        let via = tool.map(|t| format!(" via {t}")).unwrap_or_default();
+        println!("  model/tool {m}{via}");
+    }
+    println!(
+        "  words {} → {} (removed {}, added {})",
+        display_val(meta.get("wordsBefore")),
+        display_val(meta.get("wordsAfter")),
+        display_val(meta.get("wordsRemoved")),
+        display_val(meta.get("wordsAdded")),
+    );
+    println!(
+        "  edit rate {} ({} token edits / {} aligned positions), {} moved tokens, {} structural changes",
+        display_val(meta.get("editRate")),
+        display_val(meta.get("tokenEdits")),
+        display_val(meta.get("editRateDenominator")),
+        display_val(meta.get("movedTokens")),
+        display_val(meta.get("structuralChangeCount")),
+    );
+    println!(
+        "  sentence length {} → {}",
+        display_val(meta.get("medianSentenceLengthBefore")),
+        display_val(meta.get("medianSentenceLengthAfter")),
+    );
+    println!(
+        "  contractions per 1k {} → {}",
+        display_val(meta.get("contractionsPer1kBefore")),
+        display_val(meta.get("contractionsPer1kAfter")),
+    );
+    let tier = result.get("tier").and_then(Value::as_str).unwrap_or("");
+    println!("  measured as {tier} ({})", placement_note(tier));
+    if let Some(warning) = result.get("warning").and_then(Value::as_str) {
+        println!("  warning: {warning}");
+    }
+    println!(
+        "  The before/after pair is kept either way, and its diff feeds the guide's edit section."
+    );
+    format::print_saved_checks(result.get("checks"));
+    if tier == "gold" {
+        println!("  after.md is gold. Run ghostless build to fold it into the guide.");
+    } else {
+        println!(
+            "  after.md is edited, not gold: it shapes paragraph length only and never the ban list or rhythm."
+        );
+        println!("  To count it as gold later: ghostless promote {slug}");
+    }
+    Ok(0)
+}
+
+fn cmd_promote(project: Option<&Path>, slug: &str, demote: bool) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let manifest = load_manifest(&root)?;
+    let minimum = manifest.gold_voice_minimum;
+    let before = gold_prose_pieces(&root)?;
+    let result = promote_final(&root, slug, !demote)?;
+    let after = gold_prose_pieces(&root)?;
+    let tier = result.get("tier").and_then(Value::as_str).unwrap_or("");
+    println!("gold/{}", display_val(result.get("slug")));
+    if result
+        .get("changed")
+        .and_then(Value::as_bool)
+        .unwrap_or(false)
+    {
+        println!("  {} → {tier}", display_val(result.get("previous")));
+    } else {
+        println!("  unchanged: already {tier}");
+    }
+    let origin = result
+        .get("origin")
+        .and_then(Value::as_str)
+        .filter(|s| !s.is_empty())
+        .unwrap_or("unspecified");
+    println!(
+        "  origin {origin}, confirmation {}",
+        display_val(result.get("confirmation"))
+    );
+    if let Some(warning) = result.get("warning").and_then(Value::as_str) {
+        println!("  warning: {warning}");
+    }
+    let bronze_state = if after >= minimum {
+        "format-only"
+    } else {
+        "still in voice"
+    };
+    println!(
+        "  gold prose pieces: {before} → {after} (threshold {minimum}; bronze is {bronze_state})"
+    );
+    if tier == "gold" {
+        println!("  This final now counts at gold weight and toward goldVoiceMinimum.");
+    } else {
+        println!(
+            "  This final is back in the edited tier. Its edit receipt and vocabulary evidence stay in place."
+        );
+    }
+    println!("Run ghostless build to fold the change into the guide.");
+    Ok(0)
+}
+
+fn cmd_start(
+    project: Option<&Path>,
+    draft: &Path,
+    section: Option<&str>,
+    origin: &str,
+    sources: &[String],
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let result = start_session(&root, draft, section, origin, sources)?;
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&Value::Object(result), JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        format::print_started(&root, &result);
+    }
+    Ok(0)
+}
+
+fn cmd_finish(
+    project: Option<&Path>,
+    final_path: Option<&Path>,
+    session: Option<&str>,
+    note: Option<&str>,
+    checks: &[String],
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let result = finish_session(&root, final_path, session, note, checks)?;
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&Value::Object(result), JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        let sid = result
+            .get("sessionId")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        let learned = result
+            .get("learnedPath")
+            .and_then(Value::as_str)
+            .unwrap_or("");
+        println!("Finished {sid}");
+        println!(
+            "  final:   {}",
+            root.join("sessions").join(sid).join("after.md").display()
+        );
+        println!(
+            "  receipt: {}",
+            root.join("sessions")
+                .join(sid)
+                .join("receipt.json")
+                .display()
+        );
+        println!("  learned: {}", root.join(learned).display());
+        if let Some(tier) = result
+            .get("tier")
+            .and_then(Value::as_str)
+            .filter(|s| !s.is_empty())
+        {
+            println!("  measured as {tier}");
+        }
+        format::print_saved_checks(result.get("checks"));
+    }
+    Ok(0)
+}
+
+fn cmd_sessions(
+    project: Option<&Path>,
+    open: Option<&str>,
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let found = list_sessions(&root)?;
+    if let Some(open_id) = open {
+        let matched = found
+            .iter()
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(open_id));
+        if matched.is_none() {
+            return Err(CoreError::project(format!(
+                "No edit session {open_id}. Run `ghostless sessions` to list them."
+            )));
+        }
+        return Err(CoreError::project(
+            "Launching the desktop editor from `sessions --open` is not yet ported to Rust.",
+        ));
+    }
+    if as_json {
+        let arr = Value::Array(found.into_iter().map(Value::Object).collect());
+        println!("{}", to_python_json(&arr, JsonStyle::Pretty, false, false)?);
+    } else if found.is_empty() {
+        println!("No edit sessions yet.");
+    } else {
+        for item in found {
+            println!(
+                "{}  {}  {}",
+                display_val(item.get("id")),
+                display_val(item.get("status")),
+                display_val(item.get("sourceDraftName")),
+            );
+        }
+    }
+    Ok(0)
+}
+
+fn cmd_snapshot(project: Option<&Path>, session: &str) -> Result<i32, CoreError> {
+    let mut raw = String::new();
+    io::stdin().read_to_string(&mut raw)?;
+    let payload: Value = serde_json::from_str(&raw)
+        .map_err(|exc| CoreError::project(format!("Snapshot input is not JSON: {exc}")))?;
+    let Some(obj) = payload.as_object() else {
+        return Err(CoreError::project(
+            "Snapshot input must contain string `after` and `notes` fields.",
+        ));
+    };
+    let (Some(after), Some(notes)) = (
+        obj.get("after").and_then(Value::as_str),
+        obj.get("notes").and_then(Value::as_str),
+    ) else {
+        return Err(CoreError::project(
+            "Snapshot input must contain string `after` and `notes` fields.",
+        ));
+    };
+    let root = find_project(project)?;
+    let result = snapshot_session(&root, session, after, notes)?;
+    println!(
+        "{}",
+        to_python_json(&Value::Object(result), JsonStyle::Default, false, false)?
+    );
+    Ok(0)
+}
+
+fn cmd_save(
+    project: Option<&Path>,
+    style: Option<&str>,
+    audience: Option<&str>,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let (kind, text) = match (style, audience) {
+        (Some(s), None) => ("style", s),
+        (None, Some(a)) => ("audience", a),
+        _ => return Err(CoreError::project("save needs --style or --audience.")),
+    };
+    let result = save_note(&root, kind, text)?;
+    if result.appended {
+        println!("appended to {}", result.path.display());
+    } else {
+        println!("already in {}", result.path.display());
+    }
+    println!("Tracked, not uploaded. Review with `git diff` before committing.");
+    println!("Run `ghostless build` to fold it into the guide.");
+    Ok(0)
+}
+
+fn cmd_export(
+    project: Option<&Path>,
+    excerpts: bool,
+    out: Option<&Path>,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let stats = load_stats(&root)?;
+    warn_if_stale(&stale_inputs(&root));
+    let destination = write_export(&root, &stats, excerpts, out)?;
+    println!("{}", destination.display());
+    if excerpts {
+        println!("Included short gold excerpts.");
+    } else {
+        println!("Excerpts omitted. Pass --excerpts to include short gold samples.");
+    }
+    Ok(0)
+}
+
+fn cmd_rules(
+    project: Option<&Path>,
+    action: &str,
+    rule_id: Option<&str>,
+    section: Option<&str>,
+    make_global: bool,
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    if action == "list" {
+        let summary = rules_summary(&root, None)?;
+        if as_json {
+            println!(
+                "{}",
+                to_python_json(&summary, JsonStyle::Pretty, false, false)?
+            );
+        } else {
+            println!("{}", format::format_rules(&summary));
+        }
+        return Ok(0);
+    }
+    let Some(rid) = rule_id else {
+        return Err(CoreError::project(format!(
+            "`ghostless rules {action}` needs a rule id, for example cut:delve."
+        )));
+    };
+    if action != "confirm" && make_global {
+        return Err(CoreError::project("--global only applies to confirm."));
+    }
+    if matches!(action, "reject" | "retire") && section.is_some() {
+        return Err(CoreError::project("--section only applies to confirm."));
+    }
+    if action == "confirm" && section.is_some() && make_global {
+        return Err(CoreError::project(
+            "--global cannot be combined with --section.",
+        ));
+    }
+    let result = match action {
+        "confirm" => confirm_rule(&root, rid, if make_global { None } else { section })?,
+        "reject" => reject_rule(&root, rid)?,
+        _ => retire_rule(&root, rid)?,
+    };
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&Value::Object(result), JsonStyle::Pretty, false, false)?
+        );
+        return Ok(0);
+    }
+    let status = result.get("status").and_then(Value::as_str).unwrap_or("");
+    println!("{}: {status}", display_val(result.get("id")));
+    if let Some(scope) = result.get("scope").and_then(Value::as_str) {
+        println!("  scope: {scope}");
+    }
+    if let Some(receipts) = result
+        .get("receipts")
+        .and_then(Value::as_array)
+        .filter(|a| !a.is_empty())
+    {
+        let joined = receipts
+            .iter()
+            .map(|v| display_val(Some(v)))
+            .collect::<Vec<_>>()
+            .join(", ");
+        println!("  receipts: {joined}");
+    }
+    if status == "confirmed" {
+        println!("  Active on the next build.");
+    } else if status == "rejected" {
+        println!("  Suppressed for good; rebuilds will not bring it back.");
+    } else {
+        println!("  Retired; the decision stays on record.");
+    }
+    println!("Run `ghostless build` to update voice-guide.md.");
+    Ok(0)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn cmd_checks(
+    project: Option<&Path>,
+    action: &str,
+    target: Option<&str>,
+    text: Option<&str>,
+    section: Option<&str>,
+    make_global: bool,
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    if action == "list" {
+        if target.is_some() || text.is_some() || section.is_some() || make_global {
+            return Err(CoreError::project(
+                "`ghostless checks` lists decisions. Pass confirm, reject, or add to change one.",
+            ));
+        }
+        let summary = checks_summary(&root)?;
+        if as_json {
+            println!(
+                "{}",
+                to_python_json(&summary, JsonStyle::Pretty, false, false)?
+            );
+        } else {
+            println!("{}", format::format_checks(&summary));
+        }
+        return Ok(0);
+    }
+    if action == "add" {
+        let (Some(slug), Some(txt)) = (target, text) else {
+            return Err(CoreError::project(
+                "`ghostless checks add <slug> --text` needs the learned pair and the sentence.",
+            ));
+        };
+        if section.is_some() || make_global {
+            return Err(CoreError::project(
+                "--section and --global apply to confirm. Add the check, then confirm it.",
+            ));
+        }
+        let prepared = write_pair_checks(&root, slug, &[txt.to_string()])?;
+        let val = Value::Array(prepared.into_iter().map(Value::Object).collect());
+        if as_json {
+            println!("{}", to_python_json(&val, JsonStyle::Pretty, false, false)?);
+        } else {
+            format::print_saved_checks(Some(&val));
+        }
+        return Ok(0);
+    }
+    let Some(tok) = target else {
+        return Err(CoreError::project(format!(
+            "`ghostless checks {action}` needs a check id or the check sentence."
+        )));
+    };
+    if action == "reject" && (section.is_some() || make_global) {
+        return Err(CoreError::project(
+            "--section and --global only apply to confirm.",
+        ));
+    }
+    if text.is_some() {
+        return Err(CoreError::project("--text is only for add."));
+    }
+    if action == "confirm" && section.is_some() && make_global {
+        return Err(CoreError::project(
+            "--global cannot be combined with --section.",
+        ));
+    }
+    let result = if action == "confirm" {
+        confirm_check(
+            &root,
+            tok,
+            if make_global { None } else { section },
+            make_global,
+        )?
+    } else {
+        reject_check(&root, tok)?
+    };
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&Value::Object(result), JsonStyle::Pretty, false, false)?
+        );
+        return Ok(0);
+    }
+    let status = result.get("status").and_then(Value::as_str).unwrap_or("");
+    println!("{}: {status}", display_val(result.get("id")));
+    if let Some(sec) = result.get("section").and_then(Value::as_str) {
+        println!("  section: {sec}");
+    }
+    if let Some(txt) = result.get("text").and_then(Value::as_str) {
+        println!("  {txt}");
+    }
+    if status == "confirmed" {
+        println!(
+            "  Active on the next build. `ghostless eval` grades it apart from the mechanical score."
+        );
+    } else {
+        println!("  Rejected. A later edit will not bring it back.");
+    }
+    println!("Run `ghostless build` to update voice-guide.md.");
+    Ok(0)
+}
+
+fn gold_prose_pieces(root: &Path) -> Result<usize, CoreError> {
+    let pieces = discover(root, &load_manifest(root)?)?;
+    Ok(pieces
+        .iter()
+        .filter(|p| p.tier == Tier::Gold && p.kind == Kind::Prose)
+        .count())
+}
+
+fn learned_placements(root: &Path) -> (usize, usize) {
+    let mut gold = 0usize;
+    let mut edited = 0usize;
+    for meta_path in sorted_gold_metas(root) {
+        let Ok(raw) = fs::read_to_string(&meta_path) else {
+            continue;
+        };
+        let Ok(Value::Object(meta)) = serde_json::from_str::<Value>(&raw) else {
+            continue;
+        };
+        let Ok(prov) = read_provenance(&meta, &meta_path.to_string_lossy()) else {
+            continue;
+        };
+        if placement_for(&prov) == Tier::Gold {
+            gold += 1;
+        } else {
+            edited += 1;
+        }
+    }
+    (gold, edited)
+}
+
+fn placement_note(tier: &str) -> &str {
+    match tier {
+        "gold" => "gold weight, counts toward the bronze threshold",
+        "edited" => "paragraph length only, capped, not gold",
+        other => other,
+    }
+}
+
+fn warn_if_stale(stale: &[String]) {
+    if stale.is_empty() {
+        return;
+    }
+    let shown: Vec<&str> = stale.iter().take(3).map(String::as_str).collect();
+    let extra = if stale.len() > 3 {
+        format!(" (+{} more)", stale.len() - 3)
+    } else {
+        String::new()
+    };
+    eprintln!(
+        "ghostless: voice-stats.json is older than {}{extra}. Run `ghostless build` to refresh.",
+        shown.join(", ")
+    );
+}
+
+fn load_stats(root: &Path) -> Result<Map<String, Value>, CoreError> {
+    let path = root.join("voice-stats.json");
+    if !path.is_file() {
+        eprintln!("No voice-stats.json yet. Building first.");
+        let stats = build_voice(root)?;
+        return match serde_json::to_value(&stats)? {
+            Value::Object(map) => Ok(map),
+            _ => Err(CoreError::project(
+                "voice-stats.json is unreadable. Run ghostless build.",
+            )),
+        };
+    }
+    let raw = fs::read_to_string(&path)?;
+    let data: Value = serde_json::from_str(&raw)?;
+    match data {
+        Value::Object(map) => Ok(map),
+        _ => Err(CoreError::project(
+            "voice-stats.json is unreadable. Run ghostless build.",
+        )),
+    }
+}
+
+fn display_val(value: Option<&Value>) -> String {
+    match value {
+        None | Some(Value::Null) => "None".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Bool(b)) => if *b { "True" } else { "False" }.to_string(),
+        Some(Value::Number(n)) => {
+            if let Some(i) = n.as_i64() {
+                i.to_string()
+            } else if let Some(u) = n.as_u64() {
+                u.to_string()
+            } else if let Some(f) = n.as_f64() {
+                PyNumber::Float(f).to_string()
+            } else {
+                n.to_string()
+            }
+        }
+        Some(other) => other.to_string(),
     }
 }

@@ -274,6 +274,40 @@ fn verify_case(case: &GoldenCase, root: &Path, bin: &str) {
             );
             project_dir.clone()
         }
+        "sample_stale" => {
+            copy_dir_recursive(&sample_voice, &project_dir);
+            let prep = run_bin(
+                bin,
+                &["build".to_string()],
+                &project_dir,
+                &home_dir,
+                &BTreeMap::new(),
+                None,
+            );
+            assert_eq!(
+                prep.status.code(),
+                Some(0),
+                "setup build failed for {}: {}",
+                case.name,
+                String::from_utf8_lossy(&prep.stderr)
+            );
+            let stats_mtime = fs::metadata(project_dir.join("voice-stats.json"))
+                .expect("stats metadata")
+                .modified()
+                .expect("stats mtime");
+            let desk = project_dir.join("corpus/gold/notes/desk.md");
+            let mut body = fs::read_to_string(&desk).expect("read desk.md");
+            body.push_str("\nI add one fresh line.\n");
+            fs::write(&desk, body.as_bytes()).expect("write desk.md");
+            let desk_file = fs::OpenOptions::new()
+                .write(true)
+                .open(&desk)
+                .expect("open desk.md for mtime");
+            desk_file
+                .set_modified(stats_mtime + std::time::Duration::from_secs(10))
+                .expect("bump desk.md mtime");
+            project_dir.clone()
+        }
         "sample_from_empty" => {
             copy_dir_recursive(&sample_voice, &project_dir);
             fs::create_dir_all(&empty_dir).expect("create empty dir");

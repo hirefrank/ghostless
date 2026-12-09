@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "save",
+    "--audience",
+    "Engineers who skim."
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "save_audience",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "appended to <TMP>/project/AUDIENCE.md\nTracked, not uploaded. Review with `git diff` before committing.\nRun `ghostless build` to fold it into the guide.\n",
+  "written_files": [
+    {
+      "content": "# Audience\n\n- <TODAY> Engineers who skim.\n",
+      "path": "project/AUDIENCE.md"
+    }
+  ]
+}

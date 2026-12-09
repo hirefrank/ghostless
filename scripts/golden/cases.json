@@ -246,5 +246,207 @@
     "setup": "empty",
     "argv": ["bridge"],
     "stdin": "[]\n{\"id\":\"a\",\"method\":\"bogus\"}\n{\"id\":2,\"method\":\"ping\",\"params\":\"bad\"}\n"
+  },
+  {
+    "name": "init_empty_dir",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/new-voice"]
+  },
+  {
+    "name": "init_here_no_git",
+    "setup": "empty",
+    "argv": ["init", "--here", "--no-git"]
+  },
+  {
+    "name": "init_existing_error",
+    "setup": "sample",
+    "argv": ["init", "{PROJECT}"]
+  },
+  {
+    "name": "init_dir_and_here_error",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/x", "--here"]
+  },
+  {
+    "name": "migrate_v01_no_git",
+    "setup": "empty",
+    "argv": ["migrate", "--project", "{TMP}/v01", "--no-git"],
+    "files": {
+      "v01/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3, \"silver\": 1, \"bronze\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"failUnder\": 70\n}\n",
+      "v01/.gitignore": "node_modules/\n\n# ghostless: local corpus (do not commit)\n# Your writing stays on this machine. The guide is derived from it.\ncorpus/\ntranscripts/\ngold/\nvoice-stats.json\nvoice-guide.md\nvoice-guide.paste.md\nedits-summary.md\nedits-summary.json\n",
+      "v01/corpus/gold/desk.md": "I write at the desk.\n",
+      "v01/gold/2026-01-02-notes/before.md": "Furthermore we leverage robust alignment.\n",
+      "v01/gold/2026-01-02-notes/after.md": "I keep the note short.\n",
+      "v01/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "migrate_already_current",
+    "setup": "sample",
+    "argv": ["migrate", "--no-git"]
+  },
+  {
+    "name": "migrate_edited_legacy_error",
+    "setup": "empty",
+    "argv": ["migrate", "--project", "{TMP}/v01-edited", "--no-git"],
+    "files": {
+      "v01-edited/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "v01-edited/.gitignore": "# ghostless: local corpus (do not commit)\ncorpus/\n"
+    }
+  },
+  {
+    "name": "build_after_corpus_change",
+    "setup": "sample_stale",
+    "argv": ["build"]
+  },
+  {
+    "name": "judge_section_archive",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "archive", "--json"]
+  },
+  {
+    "name": "judge_unknown_section_error",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "missing"]
+  },
+  {
+    "name": "judge_empty_draft",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/empty.md", "--json"],
+    "files": {
+      "empty.md": "   \n"
+    }
+  },
+  {
+    "name": "judge_stale_text",
+    "setup": "sample_stale",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "judge_stale_json",
+    "setup": "sample_stale",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--json"]
+  },
+  {
+    "name": "judge_builds_missing_stats",
+    "setup": "sample",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "export_excerpts",
+    "setup": "sample_built",
+    "argv": ["export", "--excerpts"]
+  },
+  {
+    "name": "export_custom_out",
+    "setup": "sample_built",
+    "argv": ["export", "--out", "{TMP}/custom-paste.md"]
+  },
+  {
+    "name": "export_stale",
+    "setup": "sample_stale",
+    "argv": ["export"]
+  },
+  {
+    "name": "save_audience",
+    "setup": "sample",
+    "argv": ["save", "--audience", "Engineers who skim."]
+  },
+  {
+    "name": "save_style_append_existing",
+    "setup": "sample",
+    "argv": ["save", "--style", "Keep numbers grounded."],
+    "files": {
+      "project/STYLE.md": "# Style\n\n- 2026-01-01 Name the concrete stake in the first paragraph.\n"
+    }
+  },
+  {
+    "name": "save_empty_error",
+    "setup": "sample",
+    "argv": ["save", "--style", "   "]
+  },
+  {
+    "name": "error_corrupt_manifest_bad_kind",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-kind"],
+    "files": {
+      "bad-kind/manifest.json": "{\"kind\": \"other\", \"version\": 1}\n"
+    }
+  },
+  {
+    "name": "error_corrupt_manifest_bad_fail_under",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-fail"],
+    "files": {
+      "bad-fail/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"failUnder\": 999}\n"
+    }
+  },
+  {
+    "name": "error_corrupt_manifest_json",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-json"],
+    "files": {
+      "bad-json/manifest.json": "{not valid json\n"
+    }
+  },
+  {
+    "name": "error_corrupt_stats_non_object",
+    "setup": "sample",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"],
+    "files": {
+      "project/voice-stats.json": "[]\n"
+    }
+  },
+  {
+    "name": "promote_pair",
+    "setup": "sample",
+    "argv": ["promote", "2026-01-02-notes"],
+    "files": {
+      "project/gold/2026-01-02-notes/before.md": "Furthermore we leverage robust alignment.\n",
+      "project/gold/2026-01-02-notes/after.md": "I keep the note short.\n",
+      "project/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"provenance\": {\"origin\": \"ai-first\", \"confirmation\": \"none\", \"model\": null, \"tool\": null}, \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "bridge_build",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"build\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_save_note",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n{\"id\":2,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_needs_build",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_section",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\",\"section\":\"notes\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_stale",
+    "setup": "sample_stale",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n"
+  },
+  {
+    "name": "bridge_sessions_list",
+    "setup": "sample_with_session",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"sessions_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_session_snapshot_and_finish",
+    "setup": "sample_with_session",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"session_snapshot\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"after\":\"I keep the note short. I stop before it pads out.\\n\",\"notes\":\"Cut filler.\"}}\n{\"id\":2,\"method\":\"session_finish\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"rebuild\":true}}\n"
   }
 ]

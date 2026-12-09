@@ -1,0 +1,23 @@
+{
+  "argv": [
+    "save",
+    "--style",
+    "Keep numbers grounded."
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "project/STYLE.md": "# Style\n\n- 2026-01-01 Name the concrete stake in the first paragraph.\n"
+  },
+  "name": "save_style_append_existing",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "appended to <TMP>/project/STYLE.md\nTracked, not uploaded. Review with `git diff` before committing.\nRun `ghostless build` to fold it into the guide.\n",
+  "written_files": [
+    {
+      "content": "# Style\n\n- 2026-01-01 Name the concrete stake in the first paragraph.\n\n- <TODAY> Keep numbers grounded.\n",
+      "path": "project/STYLE.md"
+    }
+  ]
+}
