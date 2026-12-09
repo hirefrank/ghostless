@@ -1,0 +1,33 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/eval-checks",
+    "--holdout",
+    "1",
+    "--seed",
+    "0"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "eval-checks/checks.json": "{\n  \"confirmed\": {\n    \"check:the-opener-does-not-copy-a-raw-label-91f2a0\": {\n      \"at\": \"2026-01-02T00:00:00Z\",\n      \"pair\": \"2026-01-02-notes\",\n      \"polarity\": \"forbid\",\n      \"section\": \"notes\",\n      \"span\": \"Level 9\",\n      \"text\": \"The opener does not copy a raw label.\"\n    }\n  },\n  \"kind\": \"ghostless-checks\",\n  \"rejected\": {},\n  \"version\": 1\n}\n",
+    "eval-checks/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-checks/gold/2026-01-02-notes/after.md": "The correction starts the note. Then we stop.\n",
+    "eval-checks/gold/2026-01-02-notes/before.md": "Level 9: starts the note. Then we stop.\n",
+    "eval-checks/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-checks/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+    "eval-checks/voice-guide.md": "# Voice guide\n\nKeep it plain.\n"
+  },
+  "name": "eval_edits_confirmed_checks_text",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Held-out evaluation: 1 of 1 edit pairs held out (seed 0)\ntrain: 1 pieces, 24 words, 4 sentences, low confidence\nheld out: 1 judged, mean score 70, mean edit rate 0.25\ncorrelation: pearson n/a, spearman n/a (n=1)\nOnly 1 held-out pair(s) produced a score; too few to measure a correlation.\nconfirmed checks: 1/2 (fresh session)\n  Passes over confirmed checks. Each check runs on the held-out befores in its section, and on its after file, the case that already passes. This count is not the mechanical judge score.\n  failing:\n    2026-01-02-notes before: The opener does not copy a raw label.\nacceptance (edit rate <= 0.15): 0 accepted (mean score n/a), 1 revised (mean score 70), gap n/a\n\nitems:\n  2026-01-02-notes  score 70  edit rate 0.25  revised\n\nnote: The train sample is small, so treat the correlation as a direction, not a verdict.\nnote: Only 1 held-out pair(s) produced a score. Three or more are needed to say anything about correlation.\n",
+  "written_files": [
+    {
+      "content": "{\n  \"kind\": \"ghostless-check-grade\",\n  \"version\": 1,\n  \"id\": \"1f7e7889c244a10d\",\n  \"skillSha256\": \"39f04e1e6557086505b71fa644a12a1ab1e948f0d6d6371d8f0f39d7e1f9e419\",\n  \"skillFiles\": {\n    \"<SUITE>/skills/ghostless-draft/SKILL.md\": \"39f04e1e6557086505b71fa644a12a1ab1e948f0d6d6371d8f0f39d7e1f9e419\"\n  },\n  \"guideSha256\": \"743ec08472526113f7a3054fa9c81584455acaaa9f557584f15cc7b5850921ae\",\n  \"seed\": 0,\n  \"holdout\": [\n    \"2026-01-02-notes\"\n  ],\n  \"holdoutCases\": [\n    {\n      \"slug\": \"2026-01-02-notes\",\n      \"section\": \"notes\",\n      \"beforeSha256\": \"63ae275eee974651d9f03b67e0ee48d4e2354ac8dcc96727a49e01ff1aab721f\"\n    }\n  ],\n  \"afterSha256\": {\n    \"2026-01-02-notes\": \"3b17659a776da8f16741a0b3241fc7b61c05ca1f6c0a51a2a167f0997351c159\"\n  },\n  \"passes\": 1,\n  \"total\": 2,\n  \"label\": \"1/2\",\n  \"items\": [\n    {\n      \"check\": \"check:the-opener-does-not-copy-a-raw-label-91f2a0\",\n      \"text\": \"The opener does not copy a raw label.\",\n      \"slug\": \"2026-01-02-notes\",\n      \"case\": \"after\",\n      \"pass\": true\n    },\n    {\n      \"check\": \"check:the-opener-does-not-copy-a-raw-label-91f2a0\",\n      \"text\": \"The opener does not copy a raw label.\",\n      \"slug\": \"2026-01-02-notes\",\n      \"case\": \"before\",\n      \"pass\": false\n    }\n  ],\n  \"gradedAt\": \"<TIMESTAMP>\"\n}\n",
+      "path": "eval-checks/stats/check-grades/1f7e7889c244a10d.json"
+    }
+  ]
+}

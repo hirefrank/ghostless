@@ -448,5 +448,157 @@
     "setup": "sample_with_session",
     "argv": ["bridge"],
     "stdin": "{\"id\":1,\"method\":\"session_snapshot\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"after\":\"I keep the note short. I stop before it pads out.\\n\",\"notes\":\"Cut filler.\"}}\n{\"id\":2,\"method\":\"session_finish\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"rebuild\":true}}\n"
+  },
+  {
+    "name": "eval_text",
+    "setup": "sample",
+    "argv": ["eval"]
+  },
+  {
+    "name": "eval_prose_seed_1_json",
+    "setup": "sample",
+    "argv": ["eval", "--seed", "1", "--json"]
+  },
+  {
+    "name": "eval_prose_holdout_2_text",
+    "setup": "sample",
+    "argv": ["eval", "--holdout", "2", "--seed", "7"]
+  },
+  {
+    "name": "eval_edits_cv_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-cv", "--cv", "--seed", "27", "--json"],
+    "files": {
+      "eval-cv/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3.0, \"silver\": 1.0, \"bronze\": 0.5, \"edited\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n",
+      "eval-cv/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+      "eval-cv/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.",
+      "eval-cv/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-02-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.",
+      "eval-cv/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-03-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.",
+      "eval-cv/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/holdouts/clinic.md": "Dr. Chen filed the U.S. paperwork. She printed a copy."
+    }
+  },
+  {
+    "name": "eval_edits_cv_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-cv", "--cv", "--seed", "27"],
+    "files": {
+      "eval-cv/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3.0, \"silver\": 1.0, \"bronze\": 0.5, \"edited\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n",
+      "eval-cv/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+      "eval-cv/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.",
+      "eval-cv/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-02-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.",
+      "eval-cv/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-03-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.",
+      "eval-cv/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/holdouts/clinic.md": "Dr. Chen filed the U.S. paperwork. She printed a copy."
+    }
+  },
+  {
+    "name": "eval_edits_holdout_seed_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-split", "--holdout", "3", "--seed", "42", "--json"],
+    "files": {
+      "eval-split/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-split/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+      "eval-split/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+      "eval-split/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+      "eval-split/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+      "eval-split/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "eval_edits_holdout_neg_seed_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-neg", "--holdout", "2", "--seed", "-7"],
+    "files": {
+      "eval-neg/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-neg/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+      "eval-neg/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+      "eval-neg/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+      "eval-neg/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+      "eval-neg/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "eval_edits_confirmed_checks_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-checks", "--holdout", "1", "--seed", "0"],
+    "files": {
+      "eval-checks/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-checks/voice-guide.md": "# Voice guide\n\nKeep it plain.\n",
+      "eval-checks/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-checks/gold/2026-01-02-notes/before.md": "Level 9: starts the note. Then we stop.\n",
+      "eval-checks/gold/2026-01-02-notes/after.md": "The correction starts the note. Then we stop.\n",
+      "eval-checks/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-checks/checks.json": "{\n  \"confirmed\": {\n    \"check:the-opener-does-not-copy-a-raw-label-91f2a0\": {\n      \"at\": \"2026-01-02T00:00:00Z\",\n      \"pair\": \"2026-01-02-notes\",\n      \"polarity\": \"forbid\",\n      \"section\": \"notes\",\n      \"span\": \"Level 9\",\n      \"text\": \"The opener does not copy a raw label.\"\n    }\n  },\n  \"kind\": \"ghostless-checks\",\n  \"rejected\": {},\n  \"version\": 1\n}\n"
+    }
+  },
+  {
+    "name": "eval_failure_too_little_gold_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/too-small"],
+    "files": {
+      "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n"
+    }
+  },
+  {
+    "name": "eval_failure_too_little_gold_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/too-small", "--json"],
+    "files": {
+      "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n"
+    }
+  },
+  {
+    "name": "eval_error_cv_and_holdout",
+    "setup": "sample",
+    "argv": ["eval", "--cv", "--holdout", "1"]
+  },
+  {
+    "name": "eval_error_cv_no_pairs",
+    "setup": "sample",
+    "argv": ["eval", "--cv"]
+  },
+  {
+    "name": "eval_holdouts_only_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/holdouts-only", "--json"],
+    "files": {
+      "holdouts-only/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "holdouts-only/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "holdouts-only/holdouts/a-writer.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "holdouts-only/holdouts/b-tell.md": "I keep the delve short. I don't polish the first line.\n"
+    }
   }
 ]

@@ -1,0 +1,33 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/eval-cv",
+    "--cv",
+    "--seed",
+    "27"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "eval-cv/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+    "eval-cv/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+    "eval-cv/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+    "eval-cv/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.",
+    "eval-cv/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-cv/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+    "eval-cv/gold/2026-01-02-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.",
+    "eval-cv/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-cv/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+    "eval-cv/gold/2026-01-03-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.",
+    "eval-cv/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-cv/holdouts/clinic.md": "Dr. Chen filed the U.S. paperwork. She printed a copy.",
+    "eval-cv/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3.0, \"silver\": 1.0, \"bronze\": 0.5, \"edited\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n"
+  },
+  "name": "eval_edits_cv_text",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Leave-one-out evaluation: 3 edit pairs (out-of-sample)\ntrain: 4 pieces, 45 words, 7 sentences, low confidence\nheld out: 3 judged, mean score 55.33, mean edit rate 0.62\nholdouts/: 1 judged, mean score 70, pass rate 100%\ncorrelation: pearson -0.88, spearman -0.5 (n=3)\nHigher scores came with lighter edits (r=-0.50, n=3).\nconfirmed checks: none\n  No confirmed checks yet. A saved check stays inactive until you confirm it.\nacceptance (edit rate <= 0.15): 1 accepted (mean score 94), 2 revised (mean score 36), gap 58\n\nitems:\n  2026-01-01-notes  score 94  edit rate 0.04  accepted\n  2026-01-02-notes  score 18  edit rate 0.91  revised\n  2026-01-03-notes  score 54  edit rate 0.92  revised\n\nnote: The train sample is small, so treat the correlation as a direction, not a verdict.\n",
+  "written_files": []
+}

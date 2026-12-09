@@ -15,6 +15,7 @@ use serde_json::{Map, Value};
 use ghostless_core::CoreError;
 use ghostless_core::build::{build_voice, stale_inputs};
 use ghostless_core::checks::{checks_summary, confirm_check, reject_check, write_pair_checks};
+use ghostless_core::eval::{evaluate, format_eval};
 use ghostless_core::export::write_export;
 use ghostless_core::io::{JsonStyle, to_python_json};
 use ghostless_core::judge::{JudgeOptions, format_report, judge_text};
@@ -223,11 +224,11 @@ enum Command {
     },
     /// Hold out part of the corpus and test whether judge scores track your edits
     Eval {
-        #[arg(long)]
+        #[arg(long, allow_hyphen_values = true)]
         holdout: Option<i64>,
         #[arg(long)]
         cv: bool,
-        #[arg(long, default_value_t = 0)]
+        #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         seed: i64,
         #[arg(long)]
         json: bool,
@@ -411,6 +412,13 @@ fn dispatch(command: Command) -> Result<i32, CoreError> {
             make_global,
             json,
         ),
+        Command::Eval {
+            holdout,
+            cv,
+            seed,
+            json,
+            project,
+        } => cmd_eval(project.as_deref(), holdout, seed, cv, json),
         Command::Locate => {
             let (project, source) = find_project_with_source(None)?;
             println!("{} (via {source})", project.display());
@@ -1100,6 +1108,26 @@ fn cmd_checks(
     }
     println!("Run `ghostless build` to update voice-guide.md.");
     Ok(0)
+}
+
+fn cmd_eval(
+    project: Option<&Path>,
+    holdout: Option<i64>,
+    seed: i64,
+    cv: bool,
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let report = evaluate(&root, holdout, seed, if cv { Some(true) } else { None })?;
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&report, JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        print!("{}", format_eval(&report));
+    }
+    Ok(if report.ok { 0 } else { 1 })
 }
 
 fn gold_prose_pieces(root: &Path) -> Result<usize, CoreError> {

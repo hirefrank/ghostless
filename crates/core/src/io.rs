@@ -674,10 +674,10 @@ pub fn text_preview(text: &str, limit: usize) -> String {
     out
 }
 
-/// Return the lowercase hex SHA-256 digest of a UTF-8 string.
-pub fn sha256_text(text: &str) -> String {
+/// Return the lowercase hex SHA-256 digest of raw bytes.
+pub fn sha256_bytes(bytes: &[u8]) -> String {
     let mut hasher = Sha256::new();
-    hasher.update(text.as_bytes());
+    hasher.update(bytes);
     let digest = hasher.finalize();
     let mut hex = String::with_capacity(64);
     for byte in digest {
@@ -685,6 +685,11 @@ pub fn sha256_text(text: &str) -> String {
         let _ = write!(&mut hex, "{byte:02x}");
     }
     hex
+}
+
+/// Return the lowercase hex SHA-256 digest of a UTF-8 string.
+pub fn sha256_text(text: &str) -> String {
+    sha256_bytes(text.as_bytes())
 }
 
 /// Format a string identically to Python's `repr(s)` for error messages.

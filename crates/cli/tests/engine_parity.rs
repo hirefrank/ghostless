@@ -1087,3 +1087,176 @@ fn provenance_v01_pair_defaults_and_unknown_origin_warning() {
             .any(|w| w.contains("no recorded origin"))
     );
 }
+
+#[test]
+fn eval_installed_skill_copy_change_opens_fresh_grade_session() {
+    let tmp = TempDir::new().unwrap();
+    let project = init_project(&tmp.path().join("voice"), false, false).unwrap();
+    fs::write(
+        project.join("corpus/gold/desk.md"),
+        "I keep the note short. I don't polish the first line.\n",
+    )
+    .unwrap();
+    let pair = project.join("gold/2026-01-02-notes");
+    fs::create_dir_all(&pair).unwrap();
+    fs::write(
+        pair.join("before.md"),
+        "Level 9: starts the note. Then we stop.\n",
+    )
+    .unwrap();
+    fs::write(
+        pair.join("after.md"),
+        "The correction starts the note. Then we stop.\n",
+    )
+    .unwrap();
+    fs::write(
+        pair.join("meta.json"),
+        json!({
+            "date": "2026-01-02",
+            "section": "notes",
+            "origin": "ai-first",
+            "kind": "prose",
+            "beforeFile": "before.md",
+            "afterFile": "after.md"
+        })
+        .to_string(),
+    )
+    .unwrap();
+    fs::write(
+        project.join("checks.json"),
+        json!({
+            "kind": "ghostless-checks",
+            "version": 1,
+            "confirmed": {
+                "check:the-opener-does-not-copy-a-raw-label-91f2a0": {
+                    "at": "2026-01-02T00:00:00Z",
+                    "pair": "2026-01-02-notes",
+                    "polarity": "forbid",
+                    "section": "notes",
+                    "span": "Level 9",
+                    "text": "The opener does not copy a raw label."
+                }
+            },
+            "rejected": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let skills_dir = tmp.path().join("custom-skills");
+    let draft_dir = skills_dir.join("ghostless-draft");
+    fs::create_dir_all(&draft_dir).unwrap();
+    fs::write(
+        draft_dir.join(".ghostless-installed"),
+        "ghostless:ghostless-draft\n",
+    )
+    .unwrap();
+    let installed_skill = draft_dir.join("SKILL.md");
+    fs::write(&installed_skill, "# Draft skill v1\n").unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_ghostless");
+    let run_eval = || {
+        let out = Command::new(bin)
+            .args([
+                "eval",
+                "--project",
+                project.to_str().unwrap(),
+                "--holdout",
+                "1",
+                "--json",
+            ])
+            .env("GHOSTLESS_NO_UPDATE", "1")
+            .env("GHOSTLESS_SKILLS_DIR", &skills_dir)
+            .output()
+            .unwrap();
+        assert_eq!(out.status.code(), Some(0));
+        serde_json::from_slice::<Value>(&out.stdout).unwrap()
+    };
+
+    let first = run_eval();
+    assert_eq!(first["confirmedChecks"]["label"], "1/2");
+    assert_eq!(first["confirmedChecks"]["fresh"], true);
+
+    fs::write(&installed_skill, "# Draft skill v2\nAlways start plain.\n").unwrap();
+    let changed = run_eval();
+    assert_eq!(changed["confirmedChecks"]["fresh"], true);
+    assert_ne!(
+        first["confirmedChecks"]["skillSha256"],
+        changed["confirmedChecks"]["skillSha256"]
+    );
+    assert_ne!(
+        first["confirmedChecks"]["session"],
+        changed["confirmedChecks"]["session"]
+    );
+
+    let repeated = run_eval();
+    assert_eq!(repeated["confirmedChecks"]["fresh"], false);
+    assert_eq!(
+        repeated["confirmedChecks"]["session"],
+        changed["confirmedChecks"]["session"]
+    );
+}
+
+#[test]
+fn eval_matches_python_test_fixture_eval_golden_json() {
+    let tmp = TempDir::new().unwrap();
+    let root = init_project(tmp.path(), false, false).unwrap();
+    let writer = "I keep the note short. I don't polish the first line.\n\n\
+        And I stop when the coffee is cold. So the page stays messy.";
+    let ai_draft = "Furthermore, we must delve into a seamless tapestry that elevates the work \
+        and fosters alignment across every layer of the organization.";
+    fs::write(root.join("corpus/gold/desk.md"), writer).unwrap();
+    fs::write(
+        root.join("corpus/gold/walk.md"),
+        "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+    )
+    .unwrap();
+    for (date, before) in [
+        ("2026-01-01", writer.replace("messy", "plain")),
+        ("2026-01-02", ai_draft.to_string()),
+        (
+            "2026-01-03",
+            "It's not a note, it's a framework. We inspire, empower, and transform.".to_string(),
+        ),
+    ] {
+        let dir = root.join("gold").join(format!("{date}-notes"));
+        fs::create_dir_all(&dir).unwrap();
+        fs::write(dir.join("before.md"), before).unwrap();
+        fs::write(dir.join("after.md"), writer).unwrap();
+        fs::write(
+            dir.join("meta.json"),
+            json!({
+                "date": date,
+                "section": "notes",
+                "origin": "ai-first",
+                "kind": "prose",
+                "beforeFile": "before.md",
+                "afterFile": "after.md"
+            })
+            .to_string(),
+        )
+        .unwrap();
+    }
+    fs::write(
+        root.join("holdouts/clinic.md"),
+        "Dr. Chen filed the U.S. paperwork. She printed a copy.",
+    )
+    .unwrap();
+
+    let out = run_cli(&[
+        "eval",
+        "--project",
+        root.to_str().unwrap(),
+        "--cv",
+        "--seed",
+        "27",
+        "--json",
+    ]);
+    assert_eq!(out.status.code(), Some(0));
+    let actual: Value = serde_json::from_slice(&out.stdout).unwrap();
+    let expected: Value = serde_json::from_str(
+        &fs::read_to_string(repo_root().join("tests/fixtures/eval-golden.json")).unwrap(),
+    )
+    .unwrap();
+    assert_eq!(actual, expected);
+}

@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "eval",
+    "--cv"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "eval_error_cv_no_pairs",
+  "setup": "sample",
+  "stderr": "ghostless: --cv needs learned edit pairs. Without them, eval holds out gold prose pieces.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

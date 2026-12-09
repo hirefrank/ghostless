@@ -909,3 +909,278 @@ pub struct BridgeErrResponse {
     pub ok: bool,
     pub error: String,
 }
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct HoldoutCase {
+    pub slug: String,
+    pub section: Option<String>,
+    pub before: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct CheckGradeItem {
+    pub check: String,
+    pub text: String,
+    pub slug: String,
+    pub case: String,
+    pub pass: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct GradeReport {
+    pub passes: usize,
+    pub total: usize,
+    pub label: Option<String>,
+    pub session: Option<String>,
+    pub fresh: bool,
+    #[serde(rename = "skillSha256")]
+    pub skill_sha256: Option<String>,
+    #[serde(rename = "skillFiles")]
+    pub skill_files: IndexMap<String, Option<String>>,
+    #[serde(rename = "guideSha256")]
+    pub guide_sha256: Option<String>,
+    pub items: Vec<CheckGradeItem>,
+    pub note: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct EvalTrainSummary {
+    pub pieces: usize,
+    pub words: usize,
+    #[serde(rename = "writtenWords")]
+    pub written_words: usize,
+    pub sentences: usize,
+    pub confidence: ConfidenceLevel,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HoldoutSummary {
+    pub pieces: usize,
+    pub judged: usize,
+    #[serde(rename = "meanScore")]
+    pub mean_score: Option<f64>,
+    #[serde(rename = "minScore")]
+    pub min_score: Option<f64>,
+    #[serde(rename = "maxScore")]
+    pub max_score: Option<f64>,
+    #[serde(rename = "meanEditRate")]
+    pub mean_edit_rate: Option<f64>,
+    #[serde(rename = "passRate")]
+    pub pass_rate: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ScoreGroup {
+    pub count: usize,
+    #[serde(rename = "meanScore")]
+    pub mean_score: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AcceptanceSummary {
+    pub threshold: f64,
+    pub accepted: ScoreGroup,
+    pub revised: ScoreGroup,
+    #[serde(rename = "scoreGap")]
+    pub score_gap: Option<f64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CorrelationSummary {
+    pub pearson: Option<f64>,
+    pub spearman: Option<f64>,
+    pub n: usize,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "lowercase")]
+pub enum EvalItem {
+    Piece {
+        path: String,
+        section: Option<String>,
+        words: usize,
+        score: Option<i64>,
+        ok: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    Edit {
+        slug: String,
+        section: Option<String>,
+        origin: Option<String>,
+        words: usize,
+        score: Option<i64>,
+        ok: bool,
+        #[serde(rename = "editRate")]
+        edit_rate: f64,
+        accepted: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+}
+
+impl EvalItem {
+    pub fn score(&self) -> Option<i64> {
+        match self {
+            Self::Piece { score, .. } | Self::Edit { score, .. } => *score,
+        }
+    }
+
+    pub fn ok(&self) -> bool {
+        match self {
+            Self::Piece { ok, .. } | Self::Edit { ok, .. } => *ok,
+        }
+    }
+
+    pub fn edit_rate(&self) -> Option<f64> {
+        match self {
+            Self::Edit { edit_rate, .. } => Some(*edit_rate),
+            Self::Piece { .. } => None,
+        }
+    }
+
+    pub fn accepted(&self) -> bool {
+        match self {
+            Self::Edit { accepted, .. } => *accepted,
+            Self::Piece { .. } => false,
+        }
+    }
+
+    pub fn error(&self) -> Option<&str> {
+        match self {
+            Self::Piece { error, .. } | Self::Edit { error, .. } => error.as_deref(),
+        }
+    }
+
+    pub fn label(&self) -> &str {
+        match self {
+            Self::Edit { slug, .. } if !slug.is_empty() => slug,
+            Self::Piece { path, .. } if !path.is_empty() => path,
+            _ => "?",
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct HoldoutEval {
+    pub pieces: usize,
+    pub train: EvalTrainSummary,
+    pub summary: HoldoutSummary,
+    pub items: Vec<EvalItem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct EvalReport {
+    pub ok: bool,
+    pub mode: String,
+    pub cv: bool,
+    pub error: Option<String>,
+    pub seed: i64,
+    #[serde(rename = "totalCount")]
+    pub total_count: usize,
+    #[serde(rename = "holdoutCount")]
+    pub holdout_count: usize,
+    pub train: Option<EvalTrainSummary>,
+    pub holdout: Option<HoldoutSummary>,
+    pub correlation: Option<CorrelationSummary>,
+    pub acceptance: Option<AcceptanceSummary>,
+    pub direction: String,
+    pub verdict: String,
+    pub items: Vec<EvalItem>,
+    pub holdouts: Option<HoldoutEval>,
+    #[serde(rename = "confirmedChecks")]
+    pub confirmed_checks: Option<GradeReport>,
+    pub notes: Vec<String>,
+}
+
+impl Serialize for EvalReport {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+
+        let mut map = serializer.serialize_map(None)?;
+        if !self.ok {
+            map.serialize_entry("ok", &self.ok)?;
+            map.serialize_entry("mode", &self.mode)?;
+            map.serialize_entry("cv", &self.cv)?;
+            if let Some(ref error) = self.error {
+                map.serialize_entry("error", error)?;
+            }
+            map.serialize_entry("seed", &self.seed)?;
+            map.serialize_entry("totalCount", &self.total_count)?;
+            map.serialize_entry("holdoutCount", &self.holdout_count)?;
+            map.serialize_entry("train", &self.train)?;
+            map.serialize_entry("holdout", &self.holdout)?;
+            map.serialize_entry("correlation", &self.correlation)?;
+            map.serialize_entry("acceptance", &self.acceptance)?;
+            map.serialize_entry("direction", &self.direction)?;
+            map.serialize_entry("verdict", &self.verdict)?;
+            map.serialize_entry("items", &self.items)?;
+            map.serialize_entry("notes", &self.notes)?;
+            map.serialize_entry("holdouts", &self.holdouts)?;
+            if let Some(ref checks) = self.confirmed_checks {
+                map.serialize_entry("confirmedChecks", checks)?;
+            }
+        } else if self.mode == "holdouts" {
+            map.serialize_entry("ok", &self.ok)?;
+            map.serialize_entry("mode", &self.mode)?;
+            map.serialize_entry("cv", &self.cv)?;
+            map.serialize_entry("seed", &self.seed)?;
+            map.serialize_entry("totalCount", &self.total_count)?;
+            map.serialize_entry("holdoutCount", &self.holdout_count)?;
+            map.serialize_entry("train", &self.train)?;
+            map.serialize_entry("holdout", &self.holdout)?;
+            map.serialize_entry("correlation", &self.correlation)?;
+            map.serialize_entry("acceptance", &self.acceptance)?;
+            map.serialize_entry("direction", &self.direction)?;
+            map.serialize_entry("verdict", &self.verdict)?;
+            map.serialize_entry("items", &self.items)?;
+            map.serialize_entry("holdouts", &self.holdouts)?;
+            if let Some(ref checks) = self.confirmed_checks {
+                map.serialize_entry("confirmedChecks", checks)?;
+            }
+            map.serialize_entry("notes", &self.notes)?;
+        } else if self.mode == "prose" {
+            // Python `_evaluate_prose` builds the dict without `cv`, then `evaluate`
+            // appends `cv`, `holdouts`, and `confirmedChecks` after `notes`.
+            map.serialize_entry("ok", &self.ok)?;
+            map.serialize_entry("mode", &self.mode)?;
+            map.serialize_entry("seed", &self.seed)?;
+            map.serialize_entry("totalCount", &self.total_count)?;
+            map.serialize_entry("holdoutCount", &self.holdout_count)?;
+            map.serialize_entry("train", &self.train)?;
+            map.serialize_entry("holdout", &self.holdout)?;
+            map.serialize_entry("correlation", &self.correlation)?;
+            map.serialize_entry("acceptance", &self.acceptance)?;
+            map.serialize_entry("direction", &self.direction)?;
+            map.serialize_entry("verdict", &self.verdict)?;
+            map.serialize_entry("items", &self.items)?;
+            map.serialize_entry("notes", &self.notes)?;
+            map.serialize_entry("cv", &self.cv)?;
+            map.serialize_entry("holdouts", &self.holdouts)?;
+            if let Some(ref checks) = self.confirmed_checks {
+                map.serialize_entry("confirmedChecks", checks)?;
+            }
+        } else {
+            // Edits mode (`_finalize_edits_report` + `holdouts`, `confirmedChecks`).
+            map.serialize_entry("ok", &self.ok)?;
+            map.serialize_entry("mode", &self.mode)?;
+            map.serialize_entry("cv", &self.cv)?;
+            map.serialize_entry("seed", &self.seed)?;
+            map.serialize_entry("totalCount", &self.total_count)?;
+            map.serialize_entry("holdoutCount", &self.holdout_count)?;
+            map.serialize_entry("train", &self.train)?;
+            map.serialize_entry("holdout", &self.holdout)?;
+            map.serialize_entry("correlation", &self.correlation)?;
+            map.serialize_entry("acceptance", &self.acceptance)?;
+            map.serialize_entry("direction", &self.direction)?;
+            map.serialize_entry("verdict", &self.verdict)?;
+            map.serialize_entry("items", &self.items)?;
+            map.serialize_entry("notes", &self.notes)?;
+            map.serialize_entry("holdouts", &self.holdouts)?;
+            if let Some(ref checks) = self.confirmed_checks {
+                map.serialize_entry("confirmedChecks", checks)?;
+            }
+        }
+        map.end()
+    }
+}

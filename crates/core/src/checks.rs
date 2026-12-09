@@ -2,20 +2,26 @@
 //! Mirrors `lib/ghostless/checks.py`.
 
 use std::collections::{BTreeSet, HashSet};
+use std::env;
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use fancy_regex::Regex as FancyRegex;
 use indexmap::IndexMap;
 use regex::Regex;
+use serde::Serialize;
 use serde_json::{Map, Value, json};
 
 use crate::difflib::{Opcode, SequenceMatcher};
 use crate::error::CoreError;
-use crate::io::{atomic_write_json, py_repr_str, sha256_text, utc_now_iso};
+use crate::io::{
+    JsonStyle, atomic_write_json, py_repr_str, sha256_bytes, sha256_text, to_python_json,
+    utc_now_iso,
+};
+use crate::paths::{expanduser, home_dir, resolve_path, suite_root};
 use crate::project::sorted_gold_metas;
-use crate::schema::ChecksSummary;
+use crate::schema::{CheckGradeItem, ChecksSummary, GradeReport, HoldoutCase};
 use crate::tells::AI_TELLS;
 use crate::text::{STOPWORDS, casefold, normalize, raw_words, strip_non_prose, word_tokens};
 
@@ -573,6 +579,397 @@ pub fn passes_check(text: &str, polarity: &str, span: &str) -> Result<bool, Core
     }
 }
 
+const COPY_MARKER: &str = ".ghostless-installed";
+
+const AGENT_SKILL_SUBDIRS: &[&[&str]] = &[
+    &[".claude", "skills"],
+    &[".cursor", "skills"],
+    &[".codex", "skills"],
+    &[".config", "opencode", "skills"],
+    &[".pi", "agent", "skills"],
+    &[".gemini", "skills"],
+    &[".hermes", "skills"],
+    &[".agents", "skills"],
+];
+
+/// Empty `GradeReport` with an explanatory note.
+pub fn empty_confirmed_checks(note: &str) -> GradeReport {
+    GradeReport {
+        passes: 0,
+        total: 0,
+        label: None,
+        session: None,
+        fresh: false,
+        skill_sha256: None,
+        skill_files: IndexMap::new(),
+        guide_sha256: None,
+        items: Vec::new(),
+        note: Some(note.to_string()),
+    }
+}
+
+/// Packaged `skills/ghostless-draft/SKILL.md` when running from a suite checkout.
+pub fn draft_skill_path() -> Option<PathBuf> {
+    let root = suite_root()?;
+    let path = root.join("skills").join("ghostless-draft").join("SKILL.md");
+    path.is_file().then_some(path)
+}
+
+/// Packaged drafting skill plus any installed copies owned by ghostless.
+pub fn draft_skill_paths() -> Vec<PathBuf> {
+    let mut found: BTreeSet<PathBuf> = BTreeSet::new();
+    if let Some(source) = draft_skill_path() {
+        found.insert(resolve_path(&source));
+    }
+    let parents: Vec<PathBuf> = match env::var("GHOSTLESS_SKILLS_DIR") {
+        Ok(custom) if !custom.is_empty() => vec![expanduser(Path::new(&custom))],
+        _ => {
+            let home = home_dir();
+            AGENT_SKILL_SUBDIRS
+                .iter()
+                .map(|parts| {
+                    let mut p = home.clone();
+                    for part in *parts {
+                        p.push(part);
+                    }
+                    p
+                })
+                .collect()
+        }
+    };
+    for parent in parents {
+        let folder = parent.join("ghostless-draft");
+        let path = folder.join("SKILL.md");
+        let marker = folder.join(COPY_MARKER);
+        if !path.is_file() {
+            continue;
+        }
+        let owned_copy = fs::read_to_string(&marker)
+            .map(|text| text.trim() == "ghostless:ghostless-draft")
+            .unwrap_or(false);
+        let is_symlink = fs::symlink_metadata(&folder)
+            .map(|meta| meta.file_type().is_symlink())
+            .unwrap_or(false);
+        if is_symlink || owned_copy {
+            found.insert(resolve_path(&path));
+        }
+    }
+    found.into_iter().collect()
+}
+
+#[derive(Debug, Serialize)]
+struct HoldoutCaseHash<'a> {
+    slug: &'a str,
+    section: Option<&'a str>,
+    #[serde(rename = "beforeSha256")]
+    before_sha256: String,
+}
+
+#[derive(Debug, Serialize)]
+struct GradeSessionFile<'a> {
+    kind: &'static str,
+    version: i64,
+    id: &'a str,
+    #[serde(rename = "skillSha256")]
+    skill_sha256: Option<&'a str>,
+    #[serde(rename = "skillFiles")]
+    skill_files: &'a IndexMap<String, Option<String>>,
+    #[serde(rename = "guideSha256")]
+    guide_sha256: Option<&'a str>,
+    seed: i64,
+    holdout: &'a [String],
+    #[serde(rename = "holdoutCases")]
+    holdout_cases: &'a [HoldoutCaseHash<'a>],
+    #[serde(rename = "afterSha256")]
+    after_sha256: &'a IndexMap<String, Option<String>>,
+    passes: usize,
+    total: usize,
+    label: Option<&'a str>,
+    items: &'a [CheckGradeItem],
+    #[serde(rename = "gradedAt")]
+    graded_at: &'a str,
+}
+
+/// Grade confirmed checks on held-out befores plus each check's after file.
+///
+/// Mirrors `lib/ghostless/checks.py::grade_confirmed`.
+pub fn grade_confirmed(
+    root: &Path,
+    held: &[HoldoutCase],
+    seed: i64,
+    skill_path: Option<&Path>,
+    guide_path: Option<&Path>,
+) -> Result<GradeReport, CoreError> {
+    let summary = checks_summary(root)?;
+    let confirmed = summary.confirmed;
+    let mut note = "Passes over confirmed checks. Each check runs on the held-out befores \
+        in its section, and on its after file, the case that already passes. \
+        This count is not the mechanical judge score."
+        .to_string();
+    if confirmed.is_empty() {
+        return Ok(empty_confirmed_checks(
+            "No confirmed checks yet. A saved check stays inactive until you confirm it.",
+        ));
+    }
+
+    let skill_paths: Vec<PathBuf> = match skill_path {
+        Some(path) => vec![path.to_path_buf()],
+        None => draft_skill_paths(),
+    };
+    let mut skill_files: IndexMap<String, Option<String>> = IndexMap::new();
+    for path in &skill_paths {
+        let resolved_key = resolve_path(path).to_string_lossy().into_owned();
+        skill_files.insert(resolved_key, file_sha256(Some(path))?);
+    }
+    let guide_buf = root.join("voice-guide.md");
+    let guide = guide_path.unwrap_or(&guide_buf);
+    let skill_sha = skill_sha256(&skill_files)?;
+    let guide_sha = file_sha256(Some(guide))?;
+
+    let held_slugs: Vec<String> = held
+        .iter()
+        .filter(|item| !item.slug.is_empty())
+        .map(|item| item.slug.clone())
+        .collect();
+    let cases: Vec<HoldoutCaseHash<'_>> = held
+        .iter()
+        .map(|item| HoldoutCaseHash {
+            slug: item.slug.as_str(),
+            section: item.section.as_deref(),
+            before_sha256: sha256_text(&item.before),
+        })
+        .collect();
+
+    let mut after_hashes: IndexMap<String, Option<String>> = IndexMap::new();
+    for item in &confirmed {
+        if let Some(pair) = item.get("pair").and_then(Value::as_str)
+            && !pair.is_empty()
+        {
+            let hash = read_after(root, pair).map(|text| sha256_text(&text));
+            after_hashes.insert(pair.to_string(), hash);
+        }
+    }
+
+    let fingerprint = grade_fingerprint(
+        skill_sha.as_deref(),
+        guide_sha.as_deref(),
+        seed,
+        &cases,
+        &after_hashes,
+        &confirmed,
+    )?;
+    let (items, skipped, missing_afters) = grade_items(root, &confirmed, held)?;
+    let passes = items.iter().filter(|item| item.pass).count();
+    let total = items.len();
+    if skipped > 0 {
+        note.push_str(&format!(
+            " {skipped} confirmed check(s) had no span and were not graded."
+        ));
+    }
+    if missing_afters > 0 {
+        note.push_str(&format!(
+            " {missing_afters} confirmed check(s) had no readable after file."
+        ));
+    }
+    let label = if total > 0 {
+        Some(format!("{passes}/{total}"))
+    } else {
+        None
+    };
+
+    let (fresh, graded_at) = prepare_grade_file(root, &fingerprint)?;
+    let grade_file = GradeSessionFile {
+        kind: "ghostless-check-grade",
+        version: 1,
+        id: &fingerprint,
+        skill_sha256: skill_sha.as_deref(),
+        skill_files: &skill_files,
+        guide_sha256: guide_sha.as_deref(),
+        seed,
+        holdout: &held_slugs,
+        holdout_cases: &cases,
+        after_sha256: &after_hashes,
+        passes,
+        total,
+        label: label.as_deref(),
+        items: &items,
+        graded_at: &graded_at,
+    };
+    let grade_path = root
+        .join("stats")
+        .join("check-grades")
+        .join(format!("{fingerprint}.json"));
+    atomic_write_json(&grade_path, &grade_file, false, false)?;
+
+    Ok(GradeReport {
+        passes,
+        total,
+        label,
+        session: Some(fingerprint),
+        fresh,
+        skill_sha256: skill_sha,
+        skill_files,
+        guide_sha256: guide_sha,
+        items,
+        note: Some(note),
+    })
+}
+
+fn skill_sha256(files: &IndexMap<String, Option<String>>) -> Result<Option<String>, CoreError> {
+    if files.is_empty() {
+        return Ok(None);
+    }
+    if files.len() == 1 {
+        return Ok(files.values().next().cloned().flatten());
+    }
+    let encoded = to_python_json(files, JsonStyle::Default, true, true)?;
+    Ok(Some(sha256_text(&encoded)))
+}
+
+fn grade_items(
+    root: &Path,
+    confirmed: &[Map<String, Value>],
+    held: &[HoldoutCase],
+) -> Result<(Vec<CheckGradeItem>, usize, usize), CoreError> {
+    let mut items = Vec::new();
+    let mut skipped = 0usize;
+    let mut missing_afters = 0usize;
+
+    for check in confirmed {
+        let span = check.get("span").and_then(Value::as_str).unwrap_or("");
+        let polarity = check.get("polarity").and_then(Value::as_str).unwrap_or("");
+        if span.is_empty() || (polarity != "forbid" && polarity != "require") {
+            skipped += 1;
+            continue;
+        }
+        let pair = check.get("pair").and_then(Value::as_str);
+        let text = value_as_python_str(check.get("text"));
+        let identifier = value_as_python_str(check.get("id"));
+        let section = check.get("section").and_then(Value::as_str);
+
+        if let Some(pair_slug) = pair
+            && !pair_slug.is_empty()
+        {
+            match read_after(root, pair_slug) {
+                None => missing_afters += 1,
+                Some(after) => {
+                    items.push(CheckGradeItem {
+                        check: identifier.clone(),
+                        text: text.clone(),
+                        slug: pair_slug.to_string(),
+                        case: "after".to_string(),
+                        pass: passes_check(&after, polarity, span)?,
+                    });
+                }
+            }
+        }
+        for held_item in held {
+            if !in_scope(section, held_item.section.as_deref()) {
+                continue;
+            }
+            items.push(CheckGradeItem {
+                check: identifier.clone(),
+                text: text.clone(),
+                slug: held_item.slug.clone(),
+                case: "before".to_string(),
+                pass: passes_check(&held_item.before, polarity, span)?,
+            });
+        }
+    }
+
+    items.sort_by(|a, b| {
+        a.check
+            .cmp(&b.check)
+            .then_with(|| a.slug.cmp(&b.slug))
+            .then_with(|| a.case.cmp(&b.case))
+    });
+    Ok((items, skipped, missing_afters))
+}
+
+fn value_as_python_str(val: Option<&Value>) -> String {
+    match val {
+        None | Some(Value::Null) => "None".to_string(),
+        Some(Value::String(s)) => s.clone(),
+        Some(Value::Bool(true)) => "True".to_string(),
+        Some(Value::Bool(false)) => "False".to_string(),
+        Some(other) => other.to_string(),
+    }
+}
+
+fn in_scope(check_section: Option<&str>, pair_section: Option<&str>) -> bool {
+    match check_section {
+        None | Some("") => true,
+        Some(sec) => pair_section == Some(sec),
+    }
+}
+
+fn read_after(root: &Path, slug: &str) -> Option<String> {
+    let path = root.join("gold").join(slug).join("after.md");
+    if !path.is_file() {
+        return None;
+    }
+    fs::read_to_string(path).ok()
+}
+
+fn grade_fingerprint(
+    skill_sha: Option<&str>,
+    guide_sha: Option<&str>,
+    seed: i64,
+    cases: &[HoldoutCaseHash<'_>],
+    after_hashes: &IndexMap<String, Option<String>>,
+    confirmed: &[Map<String, Value>],
+) -> Result<String, CoreError> {
+    let confirmed_rows: Vec<Value> = confirmed
+        .iter()
+        .map(|item| {
+            json!({
+                "id": item.get("id").cloned().unwrap_or(Value::Null),
+                "span": item.get("span").cloned().unwrap_or(Value::Null),
+                "polarity": item.get("polarity").cloned().unwrap_or(Value::Null),
+                "section": item.get("section").cloned().unwrap_or(Value::Null),
+                "pair": item.get("pair").cloned().unwrap_or(Value::Null),
+            })
+        })
+        .collect();
+    let payload = json!({
+        "skill": skill_sha,
+        "guide": guide_sha,
+        "seed": seed,
+        "holdout": cases,
+        "afters": after_hashes,
+        "confirmed": confirmed_rows,
+    });
+    let raw = to_python_json(&payload, JsonStyle::Default, true, false)?;
+    Ok(sha256_text(&raw)[..16].to_string())
+}
+
+fn prepare_grade_file(root: &Path, session_id: &str) -> Result<(bool, String), CoreError> {
+    let folder = root.join("stats").join("check-grades");
+    fs::create_dir_all(&folder)?;
+    let path = folder.join(format!("{session_id}.json"));
+    let fresh = !path.is_file();
+    let mut graded_at = utc_now_iso();
+    if !fresh
+        && let Ok(raw) = fs::read_to_string(&path)
+        && let Ok(Value::Object(previous)) = serde_json::from_str::<Value>(&raw)
+        && let Some(prev_at) = previous.get("gradedAt").and_then(Value::as_str)
+    {
+        graded_at = prev_at.to_string();
+    }
+    Ok((fresh, graded_at))
+}
+
+fn file_sha256(path: Option<&Path>) -> Result<Option<String>, CoreError> {
+    let Some(p) = path else {
+        return Ok(None);
+    };
+    if !p.is_file() {
+        return Ok(None);
+    }
+    let bytes = fs::read(p)?;
+    Ok(Some(sha256_bytes(&bytes)))
+}
+
 fn polarity_for_quote(span: &str, before: &str, after: &str) -> Result<String, CoreError> {
     if !usable_span(span, true) {
         if judge_already_sees(span) {
@@ -843,4 +1240,141 @@ fn checked_section(section: Option<&str>) -> Result<Option<String>, CoreError> {
         return Err(CoreError::project("--section cannot be empty."));
     }
     Ok(Some(trimmed.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::project::init_project;
+    use tempfile::TempDir;
+
+    fn setup_confirmed_pair(root: &Path) -> String {
+        let slug = "2026-01-02-notes".to_string();
+        let pair_dir = root.join("gold").join(&slug);
+        fs::create_dir_all(&pair_dir).unwrap();
+        fs::write(
+            pair_dir.join("before.md"),
+            "Level 9: starts the note. Then we stop.\n",
+        )
+        .unwrap();
+        fs::write(
+            pair_dir.join("after.md"),
+            "The correction starts the note. Then we stop.\n",
+        )
+        .unwrap();
+        fs::write(
+            pair_dir.join("meta.json"),
+            json!({
+                "date": "2026-01-02",
+                "section": "notes",
+                "origin": "ai-first",
+                "kind": "prose",
+                "beforeFile": "before.md",
+                "afterFile": "after.md"
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let label = "The opener does not copy a raw label like \"Level 9\".";
+        write_pair_checks(root, &slug, &[label.to_string()]).unwrap();
+        confirm_check(root, label, None, false).unwrap();
+        slug
+    }
+
+    #[test]
+    fn grade_confirmed_empty_returns_none_session() {
+        let tmp = TempDir::new().unwrap();
+        let root = init_project(&tmp.path().join("voice"), false, false).unwrap();
+        let report = grade_confirmed(&root, &[], 0, None, None).unwrap();
+        assert_eq!(report.passes, 0);
+        assert_eq!(report.total, 0);
+        assert!(report.label.is_none());
+        assert!(report.session.is_none());
+        assert!(!report.fresh);
+        assert!(report.items.is_empty());
+    }
+
+    #[test]
+    fn grade_confirmed_guide_and_skill_changes_open_fresh_sessions() {
+        let tmp = TempDir::new().unwrap();
+        let root = init_project(&tmp.path().join("voice"), false, false).unwrap();
+        let slug = setup_confirmed_pair(&root);
+        let held = vec![HoldoutCase {
+            slug,
+            section: Some("notes".to_string()),
+            before: "Level 9: starts the note. Then we stop.\n".to_string(),
+        }];
+        let skill = tmp.path().join("SKILL.md");
+        fs::write(&skill, "Draft from the guide.\n").unwrap();
+        let guide = root.join("voice-guide.md");
+        fs::write(&guide, "# Voice guide\n\nFirst.\n").unwrap();
+
+        let first = grade_confirmed(&root, &held, 0, Some(&skill), Some(&guide)).unwrap();
+        let second = grade_confirmed(&root, &held, 0, Some(&skill), Some(&guide)).unwrap();
+        assert!(first.fresh);
+        assert!(!second.fresh);
+        assert_eq!(first.session, second.session);
+        assert_eq!(first.label.as_deref(), Some("1/2"));
+
+        fs::write(&guide, "# Voice guide\n\nChanged.\n").unwrap();
+        let changed_guide = grade_confirmed(&root, &held, 0, Some(&skill), Some(&guide)).unwrap();
+        assert!(changed_guide.fresh);
+        assert_ne!(changed_guide.session, first.session);
+
+        fs::write(&skill, "Draft from the guide.\nRead confirmed checks.\n").unwrap();
+        let changed_skill = grade_confirmed(&root, &held, 0, Some(&skill), Some(&guide)).unwrap();
+        assert!(changed_skill.fresh);
+        assert_ne!(changed_skill.session, changed_guide.session);
+        assert_eq!(changed_skill.label.as_deref(), Some("1/2"));
+
+        let grade_files: Vec<_> = fs::read_dir(root.join("stats/check-grades"))
+            .unwrap()
+            .collect();
+        assert_eq!(grade_files.len(), 3);
+    }
+
+    #[test]
+    fn grade_confirmed_wrapped_holdout_and_unreadable_after() {
+        let tmp = TempDir::new().unwrap();
+        let root = init_project(&tmp.path().join("voice"), false, false).unwrap();
+        let slug = setup_confirmed_pair(&root);
+        let skill = tmp.path().join("SKILL.md");
+        fs::write(&skill, "Draft.\n").unwrap();
+        let mut held = vec![HoldoutCase {
+            slug: slug.clone(),
+            section: Some("notes".to_string()),
+            before: "Level\n9: starts the note.".to_string(),
+        }];
+
+        let graded = grade_confirmed(&root, &held, 0, Some(&skill), None).unwrap();
+        assert_eq!(graded.label.as_deref(), Some("1/2"));
+        let before_row = graded.items.iter().find(|i| i.case == "before").unwrap();
+        assert!(!before_row.pass);
+
+        // Changing section out of scope drops the before case and opens a fresh session.
+        held[0].section = Some("essay".to_string());
+        let scoped = grade_confirmed(&root, &held, 0, Some(&skill), None).unwrap();
+        assert_eq!(scoped.label.as_deref(), Some("1/1"));
+        assert!(scoped.fresh);
+        assert_ne!(scoped.session, graded.session);
+
+        // Non-UTF-8 after file does not crash and notes the missing readable after file.
+        held[0].section = Some("notes".to_string());
+        fs::write(
+            root.join("gold").join(&slug).join("after.md"),
+            b"\xff\xfe not utf-8",
+        )
+        .unwrap();
+        let bad_after = grade_confirmed(&root, &held, 0, Some(&skill), None).unwrap();
+        assert_eq!(bad_after.label.as_deref(), Some("0/1"));
+        assert!(bad_after.items.iter().all(|i| i.case != "after"));
+        assert!(
+            bad_after
+                .note
+                .as_deref()
+                .unwrap()
+                .contains("no readable after file")
+        );
+        assert!(bad_after.fresh);
+    }
 }
