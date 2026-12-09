@@ -24,17 +24,17 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 | `sessions.py` | `ghostless-core::sessions` | ported + parity-verified | `start_session`, `list_sessions`, `snapshot_session`, idempotent `finish_session` with `beforeSha256` verification and `receipt.json` authority. |
 | `judge.py` | `ghostless-core::judge` | ported + parity-verified | Mechanical scoring, confidence levels, overrides, confirmed cut rules, placeholder detection, `format_report`. |
 | `eval.py` | `ghostless-core::eval` (+ `mt19937`) | ported + parity-verified | Exact CPython MT19937 (`init_by_array`, `random`, `getrandbits`, `randbelow`, `sample` pool/set branches, `shuffle`), seeded holdout splits, leave-one-out CV, `holdouts/`, Pearson/Spearman correlations, `format_eval`. |
-| `cli.py` | `crates/cli/src/{lib,argparse}.rs` | partial | Full `clap` subcommand tree + exit-code contract (`0`/`1`/`2`) + Python `argparse`-compatible usage/help/error rendering (`--help`, subcommand help, unknown command, missing args/flags, exclusive groups, invalid choices/ints, unrecognized args); `--version`/`-V`, `locate`, `use`, `which`, `bridge`, `init`, `migrate`, `build`, `judge`, `export`, `save`, `learn`, `promote`, `rules`, `checks`, `eval`, `start`, `snapshot`, `finish`, `sessions` (list) wired; `edit`, `sessions --open`, and maintenance commands remain for 1c / Step 2. |
+| `cli.py` | `crates/cli/src/{lib,argparse}.rs` | partial | Full `clap` subcommand tree + exit-code contract (`0`/`1`/`2`) + Python `argparse`-compatible usage/help/error rendering + npm-gated daily update check hook; all 20 voice commands (`--version`/`-V`, `locate`, `use`, `which`, `bridge`, `init`, `migrate`, `build`, `judge`, `export`, `save`, `learn`, `promote`, `rules`, `checks`, `eval`, `start`, `edit`, `snapshot`, `finish`, `sessions` incl. `--open`) wired; only maintenance commands (`harness`) remain. |
 | `format.py` | `crates/cli/src/format.rs` | ported + parity-verified | Human-readable CLI formatters (`format_build`, `format_rules`, `format_checks`, `print_started`, `print_saved_checks`). |
 | `bridge.py` | `crates/cli/src/bridge.rs` | ported + parity-verified | Strict NDJSON framing, CPython `json.JSONDecodeError`-compatible malformed-JSON diagnostics, mtime-cached `voice-stats.json` worker, all 14 bridge methods wired (`ping`, `resolve_project`, `judge_text`, `sessions_list`, `session_start`, `session_snapshot`, `session_finish`, `build`, `rules_list`, `rules_decide`, `checks_list`, `checks_decide`, `save_note`, `promote`). |
-| `harness.py` | `ghostless-core::harness` | not started | Embedded skill install/update/doctor/reset/uninstall (M3). |
-| `launch.py` | `crates/cli/src/launch.rs` | not started | Editor binary discovery/launch (superseded by dual-mode binary in Step 2). |
-| `updatecheck.py` | `ghostless-core::updatecheck` | not started | Daily release check and Linux minisign self-update (M3). |
+| `harness.py` | `ghostless-core::harness` | not started | Embedded skill install/update/doctor/reset/uninstall (next milestone). |
+| `launch.py` | `crates/cli/src/launch.rs` | ported + parity-verified | POSIX stable launcher helpers + desktop editor discovery (`GHOSTLESS_EDITOR`, checkout `editor/target/release/ghostless-editor`, `PATH`) and launch for `edit` and `sessions --open` (macOS + Linux only; Windows branches dropped per plan; superseded by dual-mode binary in Step 2). |
+| `updatecheck.py` | `ghostless-core::updatecheck` | ported + parity-verified | Existing npm-gated once-a-day release check (`parse_version`, `version_gt`, `plan`, env/home/manifest opt-outs, 24h `last-update-check` cooldown, `curl` HTTPS GET with stubbable transport for offline unit tests); Linux minisign self-update follows in Step 2b. |
 
 ## Golden harness counts
 
-- **Total committed cases (`fixtures/golden/*.json`):** 89
-- **Ported and passing byte-for-byte (`crates/cli/tests/ported.txt`):** 89 (100% — all M1 + M2 + bridge/session/learn/promote/rules/checks + eval/grade + argparse help/usage-error + bridge malformed-JSON cases)
+- **Total committed cases (`fixtures/golden/*.json`):** 104
+- **Ported and passing byte-for-byte (`crates/cli/tests/ported.txt`):** 104 (100% — all M1 + M2 + bridge/session/learn/promote/rules/checks + eval/grade + argparse help/usage-error + bridge malformed-JSON + `edit` / `sessions --open` stub-editor launch + update-notice-suppressed cases)
 - **Skipped (explicitly tracked):** 0
 
 ## Decisions
@@ -50,13 +50,14 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 | Python JSON & Unicode parity | Custom `PythonJsonFormatter`, `StrictFloatSerializer`, `PyNumber`, `icu_casemap`, `fancy-regex`, `difflib::SequenceMatcher` | Matches CPython `int` vs `float` (`0` vs `0.0`), float formatting (`1e+20`, `-0.0`), `allow_nan=False`, half-to-even rounding, Unicode `\w`/casefold, and token alignment ties verbatim. |
 | Golden skip tracking | Explicit `crates/cli/tests/ported.txt` allowlist + deterministic `sample_stale` fixture setup | Prevents silent skips and mtime-granularity flakes; runner prints `golden: N passed, M skipped` and fails on stale names. |
 | Oracle `argparse` normalisation | Normalise choice-list quoting `(choose from ...)` to unquoted form, collapse subparser `{choices}\n ...` usage ellipsis to `{choices} ...`, and pin `COLUMNS=80` / `NO_COLOR=1` in `scripts/golden/capture.py` | Keeps committed goldens deterministic across Python 3.11, 3.12, and 3.13 patch releases (`gh-120378`, `gh-125355`, `gh-75949`) and terminal environments; Rust targets the normalised modern form. |
-| CLI help/error & JSON error parity | Render `argparse`-compatible usage/help/errors directly from the `clap::Command` tree (`crates/cli/src/argparse.rs`) and diagnose `serde_json` parse errors with a CPython `JSONDecodeError`-compatible scanner (`crates/cli/src/bridge.rs`) | Closes the last 5 golden gaps (89/89 passing, 0 skipped) without weakening the golden comparator or adding external crate dependencies. |
+| CLI help/error & JSON error parity | Render `argparse`-compatible usage/help/errors directly from the `clap::Command` tree (`crates/cli/src/argparse.rs`) and diagnose `serde_json` parse errors with a CPython `JSONDecodeError`-compatible scanner (`crates/cli/src/bridge.rs`) | Closes the last 5 golden gaps without weakening the golden comparator or adding external crate dependencies. |
+| `launch` platform scope & `updatecheck` HTTP transport | Port POSIX-only `launch` (dropping Windows `.cmd`/`.exe`/CreateProcess branches per [docs/TAURI_PLAN.md](TAURI_PLAN.md)) and use `Command::new("curl")` behind an injectable `HttpResponse` transport in `ghostless-core::updatecheck` | Matches existing npm-gated daily check and macOS/Linux editor launch byte-for-byte with zero new Cargo dependencies and fully offline unit/golden tests. |
 
 ## Known parity gaps
 
-1. **Remaining unported modules (3 full + 1 partial):** `harness` (maintenance commands `install-skills`/`setup`/`update`/`doctor`/`agents`/`routing`/`reset`/`uninstall`), `updatecheck`, and `launch` / GUI-entry commands (`edit`, `sessions --open`) remain for 1c / Step 2.
+1. **Remaining unported module (1 full + 1 partial):** `harness` (maintenance commands `install-skills`/`setup`/`update`/`doctor`/`agents`/`routing`/`reset`/`uninstall`) and maintenance-command dispatch in `crates/cli/src/lib.rs` remain for the next milestone (D2 / 1c).
 2. **Windows goldens:** goldens are not checked on Windows (dropped from the product per [docs/TAURI_PLAN.md](TAURI_PLAN.md)).
 
-## Next milestone (1c)
+## Next milestone (D2 / 1c)
 
-- **1c (Rust CLI cutover):** Run unmodified Rune editor `tests/smoke_editor.py` against the Rust `ghostless bridge`, port `harness` + `updatecheck` with embedded skills, and switch launchers from Python to the Rust binary.
+- **D2 / 1c (Maintenance commands & Rust CLI cutover):** Port `harness` (embedded skills for `install-skills`/`setup`/`update`/`doctor`/`agents`/`routing`/`reset`/`uninstall`), run unmodified Rune editor `tests/smoke_editor.py` against the Rust `ghostless bridge`, and switch launchers from Python to the Rust binary.

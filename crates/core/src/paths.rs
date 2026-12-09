@@ -279,11 +279,7 @@ fn manifest_kind(path: &Path) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Mutex;
     use tempfile::TempDir;
-
-    // Serialize tests that mutate process-wide env vars / cwd.
-    static ENV_LOCK: Mutex<()> = Mutex::new(());
 
     fn write_manifest(dir: &Path) {
         fs::create_dir_all(dir).unwrap();
@@ -296,7 +292,9 @@ mod tests {
 
     #[test]
     fn project_resolution_precedence_matches_python() {
-        let _guard = ENV_LOCK.lock().unwrap();
+        let _guard = crate::TEST_ENV_LOCK
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
         let orig_cwd = env::current_dir().unwrap();
         let orig_home = env::var_os("GHOSTLESS_HOME");
         let orig_proj = env::var_os("GHOSTLESS_PROJECT");

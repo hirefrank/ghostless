@@ -187,6 +187,26 @@ fn sha256_bytes(data: &[u8]) -> String {
     hex
 }
 
+fn write_editor_stub(tmp_dir: &Path) {
+    let stub = tmp_dir.join("stub-editor");
+    fs::write(
+        &stub,
+        "#!/bin/sh\n\
+         out=\"${GHOSTLESS_STUB_OUT:-$(dirname \"$0\")/editor-argv.txt}\"\n\
+         : > \"$out\"\n\
+         for arg in \"$@\"; do\n\
+         \x20 printf '%s\\n' \"$arg\" >> \"$out\"\n\
+         done\n\
+         exit \"${GHOSTLESS_STUB_EXIT:-0}\"\n",
+    )
+    .expect("write stub-editor");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod stub-editor");
+    }
+}
+
 fn run_bin(
     bin: &str,
     argv: &[String],
@@ -202,6 +222,11 @@ fn run_bin(
         .env_remove("GHOSTLESS_SUITE")
         .env_remove("GHOSTLESS_LAUNCHER")
         .env_remove("GHOSTLESS_EDITOR")
+        .env_remove("GHOSTLESS_UPDATE_CHECK")
+        .env_remove("GHOSTLESS_JUST_UPDATED")
+        .env_remove("GHOSTLESS_UPDATE_INTERVAL_SECONDS")
+        .env_remove("GHOSTLESS_STUB_OUT")
+        .env_remove("GHOSTLESS_STUB_EXIT")
         .env("GHOSTLESS_NO_UPDATE", "1")
         .env("PYTHONUTF8", "1")
         .env("HOME", home_dir)
@@ -336,6 +361,37 @@ fn verify_case(case: &GoldenCase, root: &Path, bin: &str) {
                 case.name,
                 String::from_utf8_lossy(&prep.stderr)
             );
+            project_dir.clone()
+        }
+        "sample_with_editor_stub" => {
+            copy_dir_recursive(&sample_voice, &project_dir);
+            write_editor_stub(&tmp_dir);
+            project_dir.clone()
+        }
+        "sample_with_session_and_editor_stub" => {
+            copy_dir_recursive(&sample_voice, &project_dir);
+            let draft = project_dir.join("drafts/ai-ish.md");
+            let prep = run_bin(
+                bin,
+                &[
+                    "start".to_string(),
+                    draft.to_string_lossy().into_owned(),
+                    "--section".to_string(),
+                    "notes".to_string(),
+                ],
+                &project_dir,
+                &home_dir,
+                &BTreeMap::new(),
+                None,
+            );
+            assert_eq!(
+                prep.status.code(),
+                Some(0),
+                "setup start failed for {}: {}",
+                case.name,
+                String::from_utf8_lossy(&prep.stderr)
+            );
+            write_editor_stub(&tmp_dir);
             project_dir.clone()
         }
         other => panic!("Unknown setup '{other}' in golden case '{}'", case.name),

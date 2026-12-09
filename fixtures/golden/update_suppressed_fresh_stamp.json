@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {
+    "GHOSTLESS_LAUNCHER": "npm",
+    "GHOSTLESS_NO_UPDATE": ""
+  },
+  "exit_code": 0,
+  "files": {
+    "home/.ghostless/last-update-check": "9999999999\n"
+  },
+  "name": "update_suppressed_fresh_stamp",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "<TMP>/project (via cwd)\n",
+  "written_files": []
+}

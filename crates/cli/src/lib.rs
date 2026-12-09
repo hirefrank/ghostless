@@ -3,6 +3,10 @@
 pub mod argparse;
 pub mod bridge;
 pub mod format;
+pub mod launch;
+
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 use std::env;
 use std::ffi::OsString;
@@ -32,6 +36,7 @@ use ghostless_core::project::{
 use ghostless_core::rules::{confirm_rule, reject_rule, retire_rule, rules_summary};
 use ghostless_core::schema::{Kind, PyNumber, Tier};
 use ghostless_core::sessions::{finish_session, list_sessions, snapshot_session, start_session};
+use ghostless_core::updatecheck::run_once as check_for_update;
 
 const EPILOG: &str = "\
 Maintenance commands:
@@ -346,6 +351,52 @@ enum Command {
     },
 }
 
+impl Command {
+    fn project_arg(&self) -> Option<&Path> {
+        let project = match self {
+            Self::Migrate { project, .. }
+            | Self::Build { project, .. }
+            | Self::Judge { project, .. }
+            | Self::Learn { project, .. }
+            | Self::Promote { project, .. }
+            | Self::Start { project, .. }
+            | Self::Edit { project, .. }
+            | Self::Finish { project, .. }
+            | Self::Sessions { project, .. }
+            | Self::Snapshot { project, .. }
+            | Self::Save { project, .. }
+            | Self::Export { project, .. }
+            | Self::Rules { project, .. }
+            | Self::Checks { project, .. }
+            | Self::Eval { project, .. }
+            | Self::Which { project } => project.as_deref(),
+            Self::Init { .. } | Self::Bridge | Self::Locate | Self::Use { .. } => None,
+        };
+        project.filter(|p| !p.as_os_str().is_empty())
+    }
+}
+
+fn maybe_check_for_update(project: Option<&Path>) {
+    maybe_check_for_update_with(project, check_for_update, &mut io::stderr());
+}
+
+fn maybe_check_for_update_with<F, W>(project: Option<&Path>, checker: F, stderr: &mut W)
+where
+    F: FnOnce(Option<&Path>) -> String,
+    W: Write,
+{
+    if env::var("GHOSTLESS_LAUNCHER").as_deref() != Ok("npm") {
+        return;
+    }
+    let decision = checker(project);
+    if let Some(remote_version) = decision.strip_prefix("update ") {
+        let _ = writeln!(
+            stderr,
+            "ghostless: {remote_version} is available. Run 'ghostless update' to install it."
+        );
+    }
+}
+
 /// Entry point matching Python's `ghostless.cli.main` exit-code contract:
 /// - `0`: success
 /// - `1`: failed `judge`/`eval` threshold
@@ -375,6 +426,10 @@ where
         let _ = io::stdout().write_all(help.as_bytes());
         return 0;
     };
+
+    if !matches!(command, Command::Bridge) {
+        maybe_check_for_update(command.project_arg());
+    }
 
     match dispatch(command) {
         Ok(code) => code,
@@ -440,6 +495,21 @@ fn dispatch(command: Command) -> Result<i32, CoreError> {
             json,
             project,
         } => cmd_start(
+            project.as_deref(),
+            &draft,
+            section.as_deref(),
+            &origin,
+            &sources,
+            json,
+        ),
+        Command::Edit {
+            draft,
+            section,
+            origin,
+            sources,
+            json,
+            project,
+        } => cmd_edit(
             project.as_deref(),
             &draft,
             section.as_deref(),
@@ -549,10 +619,6 @@ fn dispatch(command: Command) -> Result<i32, CoreError> {
             }
             Ok(0)
         }
-        other => Err(CoreError::project(format!(
-            "Command {:?} is not yet ported to Rust.",
-            other
-        ))),
     }
 }
 
@@ -875,6 +941,38 @@ fn cmd_start(
     Ok(0)
 }
 
+fn cmd_edit(
+    project: Option<&Path>,
+    draft: &Path,
+    section: Option<&str>,
+    origin: &str,
+    sources: &[String],
+    as_json: bool,
+) -> Result<i32, CoreError> {
+    let root = find_project(project)?;
+    let result = start_session(&root, draft, section, origin, sources)?;
+    let session_id = result
+        .get("id")
+        .and_then(Value::as_str)
+        .unwrap_or("")
+        .to_string();
+    if as_json {
+        println!(
+            "{}",
+            to_python_json(&Value::Object(result), JsonStyle::Pretty, false, false)?
+        );
+    } else {
+        format::print_started(&root, &result);
+        println!("Opening the desktop editor for {session_id}");
+    }
+    let _ = io::stdout().flush();
+    let code = launch::launch_editor(&root, None, Some(&session_id), Some(draft))?;
+    if code != 0 {
+        eprintln!("Finish later with: ghostless finish --session {session_id}");
+    }
+    Ok(code)
+}
+
 fn cmd_finish(
     project: Option<&Path>,
     final_path: Option<&Path>,
@@ -931,18 +1029,30 @@ fn cmd_sessions(
 ) -> Result<i32, CoreError> {
     let root = find_project(project)?;
     let found = list_sessions(&root)?;
-    if let Some(open_id) = open {
-        let matched = found
+    if let Some(open_id) = open.filter(|s| !s.is_empty()) {
+        let Some(matched) = found
             .iter()
-            .find(|item| item.get("id").and_then(Value::as_str) == Some(open_id));
-        if matched.is_none() {
+            .find(|item| item.get("id").and_then(Value::as_str) == Some(open_id))
+        else {
             return Err(CoreError::project(format!(
                 "No edit session {open_id}. Run `ghostless sessions` to list them."
             )));
+        };
+        if as_json {
+            println!(
+                "{}",
+                to_python_json(
+                    &Value::Object(matched.clone()),
+                    JsonStyle::Pretty,
+                    false,
+                    false
+                )?
+            );
+        } else {
+            println!("Opening {open_id}");
         }
-        return Err(CoreError::project(
-            "Launching the desktop editor from `sessions --open` is not yet ported to Rust.",
-        ));
+        let _ = io::stdout().flush();
+        return launch::launch_editor(&root, None, Some(open_id), None);
     }
     if as_json {
         let arr = Value::Array(found.into_iter().map(Value::Object).collect());
@@ -1325,5 +1435,95 @@ fn display_val(value: Option<&Value>) -> String {
             }
         }
         Some(other) => other.to_string(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn maybe_check_for_update_is_npm_gated_and_formats_notice() {
+        let _lock = TEST_ENV_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let orig = env::var_os("GHOSTLESS_LAUNCHER");
+
+        unsafe {
+            env::remove_var("GHOSTLESS_LAUNCHER");
+        }
+        let mut buf = Vec::new();
+        maybe_check_for_update_with(
+            None,
+            |_| panic!("must not check when GHOSTLESS_LAUNCHER != npm"),
+            &mut buf,
+        );
+        assert!(buf.is_empty());
+
+        unsafe {
+            env::set_var("GHOSTLESS_LAUNCHER", "cargo");
+        }
+        maybe_check_for_update_with(
+            None,
+            |_| panic!("must not check when GHOSTLESS_LAUNCHER == cargo"),
+            &mut buf,
+        );
+        assert!(buf.is_empty());
+
+        unsafe {
+            env::set_var("GHOSTLESS_LAUNCHER", "npm");
+        }
+        let project = Path::new("/tmp/voice");
+        let mut seen_project = None;
+        maybe_check_for_update_with(
+            Some(project),
+            |p| {
+                seen_project = p.map(Path::to_path_buf);
+                "update 9.9.9".to_string()
+            },
+            &mut buf,
+        );
+        assert_eq!(seen_project.as_deref(), Some(project));
+        assert_eq!(
+            String::from_utf8(buf).unwrap(),
+            "ghostless: 9.9.9 is available. Run 'ghostless update' to install it.\n"
+        );
+
+        for silent in ["current", "skip", "disabled"] {
+            let mut silent_buf = Vec::new();
+            maybe_check_for_update_with(None, |_| silent.to_string(), &mut silent_buf);
+            assert!(silent_buf.is_empty(), "expected no notice for {silent}");
+        }
+
+        unsafe {
+            match orig {
+                Some(v) => env::set_var("GHOSTLESS_LAUNCHER", v),
+                None => env::remove_var("GHOSTLESS_LAUNCHER"),
+            }
+        }
+    }
+
+    #[test]
+    fn cli_extracts_project_arg_for_update_check() {
+        let parsed = Cli::try_parse_from(["ghostless", "build", "--project", "/tmp/my-voice"])
+            .expect("parse build --project");
+        assert_eq!(
+            parsed.command.as_ref().and_then(Command::project_arg),
+            Some(Path::new("/tmp/my-voice"))
+        );
+
+        let empty_project_cmd = Command::Build {
+            project: Some(PathBuf::new()),
+            json: false,
+        };
+        assert_eq!(empty_project_cmd.project_arg(), None);
+
+        let parsed_bridge = Cli::try_parse_from(["ghostless", "bridge"]).expect("parse bridge");
+        assert!(matches!(parsed_bridge.command, Some(Command::Bridge)));
+        assert_eq!(
+            parsed_bridge
+                .command
+                .as_ref()
+                .and_then(Command::project_arg),
+            None
+        );
     }
 }

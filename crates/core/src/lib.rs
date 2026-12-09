@@ -21,5 +21,9 @@ pub mod sessions;
 pub mod stats;
 pub mod tells;
 pub mod text;
+pub mod updatecheck;
 
 pub use error::CoreError;
+
+#[cfg(test)]
+pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());

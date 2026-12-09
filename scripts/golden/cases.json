@@ -600,5 +600,142 @@
       "holdouts-only/holdouts/a-writer.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
       "holdouts-only/holdouts/b-tell.md": "I keep the delve short. I don't polish the first line.\n"
     }
+  },
+  {
+    "name": "edit_session_text",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "edit_session_json",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes", "--json"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "edit_session_editor_nonzero",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor",
+      "GHOSTLESS_STUB_EXIT": "3"
+    }
+  },
+  {
+    "name": "edit_session_missing_editor",
+    "setup": "sample",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "sessions_open_text",
+    "setup": "sample_with_session_and_editor_stub",
+    "argv": ["sessions", "--open", "{TODAY}-notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "sessions_open_json",
+    "setup": "sample_with_session_and_editor_stub",
+    "argv": ["sessions", "--open", "{TODAY}-notes", "--json"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "sessions_open_missing_session",
+    "setup": "sample_with_session",
+    "argv": ["sessions", "--open", "does-not-exist"]
+  },
+  {
+    "name": "sessions_open_missing_editor",
+    "setup": "sample_with_session",
+    "argv": ["sessions", "--open", "{TODAY}-notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "update_suppressed_env_no_update",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "1"
+    }
+  },
+  {
+    "name": "update_suppressed_env_check_zero",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "",
+      "GHOSTLESS_UPDATE_CHECK": "0"
+    }
+  },
+  {
+    "name": "update_suppressed_env_just_updated",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "",
+      "GHOSTLESS_JUST_UPDATED": "1"
+    }
+  },
+  {
+    "name": "update_suppressed_home_config",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "home/.ghostless/config.json": "{\"updateCheck\": false}\n"
+    }
+  },
+  {
+    "name": "update_suppressed_manifest_flag",
+    "setup": "sample_from_empty",
+    "argv": ["which", "--project", "{PROJECT}"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "project/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"updateCheck\": false}\n"
+    }
+  },
+  {
+    "name": "update_suppressed_fresh_stamp",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "home/.ghostless/last-update-check": "9999999999\n"
+    }
+  },
+  {
+    "name": "update_suppressed_bridge",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"ping\"}\n",
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    }
   }
 ]

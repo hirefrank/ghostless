@@ -99,6 +99,11 @@ def _base_env(home_dir: Path) -> dict[str, str]:
         "GHOSTLESS_SUITE",
         "GHOSTLESS_LAUNCHER",
         "GHOSTLESS_EDITOR",
+        "GHOSTLESS_UPDATE_CHECK",
+        "GHOSTLESS_JUST_UPDATED",
+        "GHOSTLESS_UPDATE_INTERVAL_SECONDS",
+        "GHOSTLESS_STUB_OUT",
+        "GHOSTLESS_STUB_EXIT",
         "FORCE_COLOR",
     ):
         env.pop(key, None)
@@ -111,6 +116,22 @@ def _base_env(home_dir: Path) -> dict[str, str]:
     env["USERPROFILE"] = str(home_dir)
     env["GHOSTLESS_HOME"] = str(home_dir / ".ghostless")
     return env
+
+
+def _write_editor_stub(tmp_dir: Path) -> None:
+    stub = tmp_dir / "stub-editor"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'out="${GHOSTLESS_STUB_OUT:-$(dirname "$0")/editor-argv.txt}"\n'
+        ': > "$out"\n'
+        'for arg in "$@"; do\n'
+        '  printf \'%s\\n\' "$arg" >> "$out"\n'
+        "done\n"
+        'exit "${GHOSTLESS_STUB_EXIT:-0}"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub.chmod(0o755)
 
 
 def _run_python_cli(
@@ -198,6 +219,21 @@ def _capture_case(case: dict[str, object]) -> dict[str, object]:
             )
             if prep.returncode != 0:
                 raise RuntimeError(f"setup start failed for {name}: {prep.stderr.decode('utf-8', 'replace')}")
+        elif setup == "sample_with_editor_stub":
+            shutil.copytree(SAMPLE_VOICE, project_dir)
+            cwd = project_dir
+            _write_editor_stub(tmp_dir)
+        elif setup == "sample_with_session_and_editor_stub":
+            shutil.copytree(SAMPLE_VOICE, project_dir)
+            cwd = project_dir
+            prep = _run_python_cli(
+                ["start", str(project_dir / "drafts" / "ai-ish.md"), "--section", "notes"],
+                cwd=project_dir,
+                env=env,
+            )
+            if prep.returncode != 0:
+                raise RuntimeError(f"setup start failed for {name}: {prep.stderr.decode('utf-8', 'replace')}")
+            _write_editor_stub(tmp_dir)
         else:
             raise ValueError(f"Unknown setup {setup!r} in case {name!r}")
 

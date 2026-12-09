@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "which",
+    "--project",
+    "{PROJECT}"
+  ],
+  "env": {
+    "GHOSTLESS_LAUNCHER": "npm",
+    "GHOSTLESS_NO_UPDATE": ""
+  },
+  "exit_code": 0,
+  "files": {
+    "project/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"updateCheck\": false}\n"
+  },
+  "name": "update_suppressed_manifest_flag",
+  "setup": "sample_from_empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "suite=<SUITE>\ndata=<TMP>/home/.ghostless\nversion=0.1.0\nproject=<TMP>/project\nproject_source=--project\n",
+  "written_files": []
+}
