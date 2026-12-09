@@ -49,8 +49,12 @@ export interface DocumentTab {
   content: string;
   savedContent: string;
   dirty: boolean;
-  voiceProject: string | null;
-  sessionId: string | null;
+  readonly voiceProject: string | null;
+  readonly sessionId: string | null;
+  readonly beforePath?: string | null;
+  readonly sessionOrigin?: string | null;
+  readonly sessionSection?: string | null;
+  sessionFinished: boolean;
   mirrorPath: string | null;
   sessionLocalOnly: boolean;
   lastSaveError: string | null;
@@ -75,6 +79,10 @@ export interface InitialTabInput {
   readonly content: string;
   readonly voiceProject?: string | null;
   readonly sessionId?: string | null;
+  readonly beforePath?: string | null;
+  readonly sessionOrigin?: string | null;
+  readonly sessionSection?: string | null;
+  readonly sessionFinished?: boolean;
   readonly mirrorPath?: string | null;
 }
 
@@ -96,6 +104,10 @@ export interface OpenSessionTabInput {
   readonly content: string;
   readonly sha256: string;
   readonly readOnly: boolean;
+  readonly beforePath?: string | null;
+  readonly sessionOrigin?: string | null;
+  readonly sessionSection?: string | null;
+  readonly sessionFinished?: boolean;
   /** Requested writable workspace file to mirror edits into, if any. */
   readonly mirrorPath?: string | null;
 }
@@ -211,6 +223,10 @@ export class TabManager {
         dirty: false,
         voiceProject: input.voiceProject ?? null,
         sessionId: input.sessionId ?? null,
+        ...(input.beforePath !== undefined ? { beforePath: input.beforePath } : {}),
+        ...(input.sessionOrigin !== undefined ? { sessionOrigin: input.sessionOrigin } : {}),
+        ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
+        sessionFinished: input.sessionFinished ?? false,
         mirrorPath: canClaimMirror ? requestedMirror : null,
         sessionLocalOnly:
           input.sessionId !== undefined &&
@@ -304,6 +320,7 @@ export class TabManager {
       dirty: false,
       voiceProject: null,
       sessionId: null,
+      sessionFinished: false,
       mirrorPath: null,
       sessionLocalOnly: false,
       lastSaveError: null,
@@ -358,6 +375,10 @@ export class TabManager {
       dirty: false,
       voiceProject: normalizePathKey(input.voiceProject),
       sessionId: input.sessionId,
+      ...(input.beforePath !== undefined ? { beforePath: input.beforePath } : {}),
+      ...(input.sessionOrigin !== undefined ? { sessionOrigin: input.sessionOrigin } : {}),
+      ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
+      sessionFinished: input.sessionFinished ?? input.readOnly,
       mirrorPath,
       sessionLocalOnly,
       lastSaveError: null,
@@ -409,6 +430,25 @@ export class TabManager {
     if (tab.sessionId !== null) {
       tab.sessionLocalOnly = true;
     }
+  }
+
+  /**
+   * Archive a finished edit session tab as read-only and release any mirror link.
+   */
+  markSessionFinished(tabId: string): boolean {
+    const tab = this.getTab(tabId);
+    if (!tab || tab.sessionId === null) {
+      return false;
+    }
+    (tab as { readOnly: boolean }).readOnly = true;
+    (tab as { kind?: FileKind }).kind = "readOnlyImmutable";
+    tab.sessionFinished = true;
+    tab.mirrorPath = null;
+    tab.sessionLocalOnly = false;
+    tab.dirty = false;
+    tab.savedContent = tab.content;
+    tab.lastSaveError = null;
+    return true;
   }
 
   /**

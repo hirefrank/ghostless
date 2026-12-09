@@ -4,6 +4,7 @@ import {
   createUiDialog,
   createUiScrollArea,
   createUiTabs,
+  createUiToastRegion,
   createUiToolbar,
   createUiTree,
 } from "../ui/index.ts";
@@ -168,7 +169,61 @@ describe("UI SDK wrappers", () => {
     dialog.content.querySelector<HTMLButtonElement>(".gl-dialog-close")?.click();
     expect(dialog.isOpen()).toBe(false);
 
+    // Non-dismissible mode blocks Escape, backdrop, and close button until re-enabled.
+    dialog.open();
+    dialog.setDismissible(false);
+    dialog.content.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    dialog.backdrop.click();
+    dialog.content.querySelector<HTMLButtonElement>(".gl-dialog-close")?.click();
+    expect(dialog.isOpen()).toBe(true);
+    dialog.setDismissible(true);
+    dialog.backdrop.click();
+    expect(dialog.isOpen()).toBe(false);
+
     dialog.destroy();
+  });
+
+  it("renders createUiToastRegion, shows action buttons, and dismisses toasts", async () => {
+    const onAction = vi.fn();
+    const region = createUiToastRegion({ ariaLabel: "Studio notices" });
+    document.body.appendChild(region.element);
+
+    expect(region.element.tagName.toLowerCase()).toBe("ui-toast-region");
+
+    const id = region.notify({
+      title: "Confirmed rule cut:delve",
+      description: "Rebuild to apply.",
+      variant: "success",
+      action: { label: "Rebuild", onAction },
+    });
+
+    await vi.waitFor(() => {
+      const toastEl = region.element.querySelector("ui-toast");
+      expect(toastEl).not.toBeNull();
+      expect(toastEl?.textContent).toContain("Confirmed rule cut:delve");
+      expect(toastEl?.textContent).toContain("Rebuild to apply.");
+    });
+
+    expect(region.getToasts()).toHaveLength(1);
+    expect(region.getToasts()[0]).toMatchObject({
+      id,
+      title: "Confirmed rule cut:delve",
+      variant: "success",
+    });
+
+    const actionBtn = region.element.querySelector<HTMLButtonElement>(
+      "ui-toast-action button",
+    );
+    expect(actionBtn?.textContent).toBe("Rebuild");
+    actionBtn?.click();
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    region.dismiss(id);
+    expect(region.getToasts()).toHaveLength(0);
+
+    region.destroy();
   });
 
   it("isolates all @ui-sdk imports strictly inside src/ui/", () => {

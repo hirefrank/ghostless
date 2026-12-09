@@ -7,10 +7,14 @@ use ghostless_core::io::sha256_text;
 use ghostless_core::project::init_project;
 use ghostless_core::sessions::{finish_session, start_session};
 use ghostless_studio::{
-    FileKind, NEEDS_BUILD_ERROR, SaveFileRequest, StatsCache, StudioError, StudioJudgeResponse,
-    WorkspaceTreeNode, build_voice_with_cache, judge_text_with_cache, open_file, ping,
-    resolve_project, save_file, scan_workspace, sessions_list,
+    ChecksDecideRequest, FileKind, NEEDS_BUILD_ERROR, PromoteRequest, RulesDecideRequest,
+    SaveFileRequest, SaveNoteRequest, SessionFinishRequest, SessionSnapshotRequest,
+    SessionStartRequest, StatsCache, StudioError, StudioJudgeResponse, StudioService,
+    WorkspaceTreeNode, build_voice_with_cache, checks_decide, checks_list, judge_text_with_cache,
+    open_file, ping, promote, resolve_project, rules_decide, rules_list, save_file, save_note,
+    scan_workspace, session_finish, session_snapshot, session_start, sessions_list,
 };
+use std::sync::Arc;
 use tempfile::TempDir;
 
 struct FixtureWorkspace {
@@ -516,6 +520,510 @@ fn judge_text_and_build_voice_use_mtime_cache_and_report_needs_build_and_stale()
     // Unknown section returns StudioError::Project.
     let bad_sec = judge_text_with_cache(&mut cache, &voice, "Short draft.", Some("unknown"));
     assert!(matches!(bad_sec, Err(StudioError::Project { .. })));
+
+    let _ = ws.dir;
+}
+
+/// Helper: create a voice project with 3 finished edits that repeatedly cut "delve"
+/// so `cut:delve` meets `minimumSupport = 3` and becomes a rule hypothesis.
+fn project_with_rule_candidates() -> (FixtureWorkspace, PathBuf, Vec<String>) {
+    let ws = FixtureWorkspace::new();
+    let voice = ws.root.join("voice");
+    init_project(&voice, false, false).unwrap();
+    ws.write(
+        "voice/corpus/gold/notes/seed.md",
+        "I keep sentences short. I write plainly and skip filler.\n",
+    );
+
+    let mut learned_slugs = Vec::new();
+    for (idx, body) in [
+        (1, "We should delve into the first idea right away.\n"),
+        (2, "Let us delve into the second point with care.\n"),
+        (3, "Now delve into the third part of the essay.\n"),
+    ] {
+        let draft = ws.write(&format!("drafts/edit-{idx}.md"), body);
+        let started = session_start(&SessionStartRequest {
+            project: voice.clone(),
+            draft,
+            section: Some("notes".into()),
+            origin: "ai-first".into(),
+            sources: Vec::new(),
+        })
+        .unwrap();
+        let session_id = started["id"].as_str().unwrap().to_string();
+        let edited = body.replace("delve into", "examine");
+        session_snapshot(&SessionSnapshotRequest {
+            project: voice.clone(),
+            session: session_id.clone(),
+            after: edited,
+            notes: format!("Cut filler in piece {idx}"),
+        })
+        .unwrap();
+        let finished = session_finish(&SessionFinishRequest {
+            project: voice.clone(),
+            session: session_id,
+            final_path: None,
+            rebuild: false,
+            promote: false,
+            note: None,
+            checks: Vec::new(),
+        })
+        .unwrap();
+        let slug = finished["learnedPath"]
+            .as_str()
+            .unwrap()
+            .strip_prefix("gold/")
+            .unwrap()
+            .to_string();
+        learned_slugs.push(slug);
+    }
+
+    (ws, voice, learned_slugs)
+}
+
+#[test]
+fn rules_list_and_decide_enforce_precedence_rejected_over_retired_over_confirmed() {
+    let (ws, voice, _slugs) = project_with_rule_candidates();
+
+    let summary = rules_list(&voice).unwrap();
+    assert_eq!(summary.minimum_support, 3);
+    assert!(
+        summary.hypotheses.iter().any(|r| r.id == "cut:delve"),
+        "expected cut:delve hypothesis, got {:?}",
+        summary.hypotheses
+    );
+
+    // Validation errors mirror bridge.rs.
+    let both_scope = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "confirm".into(),
+        rule_id: "cut:delve".into(),
+        section: Some("notes".into()),
+        global: true,
+    })
+    .unwrap_err();
+    assert!(matches!(both_scope, StudioError::Project { .. }));
+
+    let scope_on_reject = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "reject".into(),
+        rule_id: "cut:delve".into(),
+        section: Some("notes".into()),
+        global: false,
+    })
+    .unwrap_err();
+    assert!(matches!(scope_on_reject, StudioError::Project { .. }));
+
+    let unknown_action = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "pause".into(),
+        rule_id: "cut:delve".into(),
+        section: None,
+        global: false,
+    })
+    .unwrap_err();
+    assert!(matches!(unknown_action, StudioError::Project { .. }));
+
+    // Confirm with section scope, then switch to global, then retire, then reject.
+    let confirmed = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "confirm".into(),
+        rule_id: "cut:delve".into(),
+        section: Some("notes".into()),
+        global: false,
+    })
+    .unwrap();
+    assert_eq!(confirmed["status"], "confirmed");
+    assert_eq!(confirmed["scope"], "notes");
+
+    let global_confirmed = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "confirm".into(),
+        rule_id: "cut:delve".into(),
+        section: None,
+        global: true,
+    })
+    .unwrap();
+    assert_eq!(global_confirmed["scope"], serde_json::Value::Null);
+
+    let retired = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "retire".into(),
+        rule_id: "cut:delve".into(),
+        section: None,
+        global: false,
+    })
+    .unwrap();
+    assert_eq!(retired["status"], "retired");
+    let after_retire = rules_list(&voice).unwrap();
+    assert!(after_retire.confirmed.is_empty());
+    assert!(after_retire.retired.iter().any(|r| r.id == "cut:delve"));
+
+    let rejected = rules_decide(&RulesDecideRequest {
+        project: voice.clone(),
+        action: "reject".into(),
+        rule_id: "cut:delve".into(),
+        section: None,
+        global: false,
+    })
+    .unwrap();
+    assert_eq!(rejected["status"], "rejected");
+
+    // Precedence check: when rules.json contains the same rule ID across multiple
+    // buckets, rejected > retired > confirmed MUST hold unconditionally.
+    fs::write(
+        voice.join("rules.json"),
+        serde_json::json!({
+            "kind": "ghostless-rules",
+            "version": 1,
+            "confirmed": {
+                "cut:delve": { "at": "2026-12-09T00:00:00Z", "receipts": [], "pieces": [] },
+                "add:examine": { "at": "2026-12-09T00:00:00Z", "receipts": [], "pieces": [] }
+            },
+            "retired": {
+                "cut:delve": { "at": "2026-12-09T00:01:00Z" },
+                "add:examine": { "at": "2026-12-09T00:01:00Z" }
+            },
+            "rejected": {
+                "cut:delve": { "at": "2026-12-09T00:02:00Z" }
+            },
+            "scope": {}
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let resolved = rules_list(&voice).unwrap();
+    // cut:delve is in rejected + retired + confirmed -> rejected wins.
+    assert!(resolved.rejected.iter().any(|r| r.id == "cut:delve"));
+    assert!(!resolved.retired.iter().any(|r| r.id == "cut:delve"));
+    assert!(!resolved.confirmed.iter().any(|r| r.id == "cut:delve"));
+    assert!(!resolved.hypotheses.iter().any(|r| r.id == "cut:delve"));
+
+    // add:examine is in retired + confirmed -> retired wins.
+    assert!(resolved.retired.iter().any(|r| r.id == "add:examine"));
+    assert!(!resolved.confirmed.iter().any(|r| r.id == "add:examine"));
+    assert!(!resolved.hypotheses.iter().any(|r| r.id == "add:examine"));
+
+    let _ = ws.dir;
+}
+
+#[test]
+fn checks_list_decide_and_rejected_check_precedence() {
+    let (ws, voice, slugs) = project_with_rule_candidates();
+    let slug = &slugs[0];
+
+    // Path traversal slug must be rejected.
+    let bad_slug = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "add".into(),
+        target: "../escape".into(),
+        section: None,
+        global: false,
+        text: Some("Avoid saying \"delve into\".".into()),
+    })
+    .unwrap_err();
+    assert!(matches!(bad_slug, StudioError::Project { .. }));
+
+    // Add a pending check to the first learned pair.
+    let check_text = "Never use \"delve into\" in the opening.";
+    let added = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "add".into(),
+        target: slug.clone(),
+        section: None,
+        global: false,
+        text: Some(check_text.into()),
+    })
+    .unwrap();
+    let check_id = added[0]["id"].as_str().unwrap().to_string();
+
+    let listed = checks_list(&voice).unwrap();
+    assert_eq!(listed.pending.len(), 1);
+    assert_eq!(listed.pending[0]["id"].as_str(), Some(check_id.as_str()));
+
+    // Confirm with section scope, then switch to global, then reject.
+    let confirmed = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "confirm".into(),
+        target: check_id.clone(),
+        section: Some("notes".into()),
+        global: false,
+        text: None,
+    })
+    .unwrap();
+    assert_eq!(confirmed["status"], "confirmed");
+    assert_eq!(confirmed["section"], "notes");
+
+    let cleared = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "confirm".into(),
+        target: check_id.clone(),
+        section: None,
+        global: true,
+        text: None,
+    })
+    .unwrap();
+    assert_eq!(cleared["section"], serde_json::Value::Null);
+
+    let rejected = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "reject".into(),
+        target: check_id.clone(),
+        section: None,
+        global: false,
+        text: None,
+    })
+    .unwrap();
+    assert_eq!(rejected["status"], "rejected");
+
+    // Once rejected, re-adding the same check in a later edit MUST be refused.
+    let revive_err = checks_decide(&ChecksDecideRequest {
+        project: voice.clone(),
+        action: "add".into(),
+        target: slugs[1].clone(),
+        section: None,
+        global: false,
+        text: Some(check_text.into()),
+    })
+    .unwrap_err();
+    assert!(
+        revive_err.to_string().contains("stays rejected"),
+        "expected rejected-stays-rejected error, got {revive_err}"
+    );
+
+    // Even if checks.json contains the check in both confirmed and rejected,
+    // rejected wins over confirmed.
+    fs::write(
+        voice.join("checks.json"),
+        serde_json::json!({
+            "kind": "ghostless-checks",
+            "version": 1,
+            "confirmed": {
+                &check_id: {
+                    "at": "2026-12-09T00:00:00Z",
+                    "text": check_text,
+                    "span": "delve into",
+                    "polarity": "forbid",
+                    "pair": slug,
+                    "section": null
+                }
+            },
+            "rejected": {
+                &check_id: {
+                    "at": "2026-12-09T00:01:00Z",
+                    "text": check_text,
+                    "span": "delve into",
+                    "polarity": "forbid",
+                    "pair": slug,
+                    "section": null
+                }
+            }
+        })
+        .to_string(),
+    )
+    .unwrap();
+
+    let summary = checks_list(&voice).unwrap();
+    assert!(summary.confirmed.is_empty());
+    assert!(summary.pending.is_empty());
+    assert_eq!(summary.rejected.len(), 1);
+    assert_eq!(summary.rejected[0]["id"].as_str(), Some(check_id.as_str()));
+
+    let _ = ws.dir;
+}
+
+#[test]
+fn session_finish_promote_save_note_and_receipt_invariants() {
+    let ws = FixtureWorkspace::new();
+    let voice = ws.root.join("voice");
+    init_project(&voice, false, false).unwrap();
+    ws.write(
+        "voice/corpus/gold/notes/seed.md",
+        "I keep the sentences short. I write plainly and skip filler.\n",
+    );
+
+    let service = StudioService::start_with_dirs(
+        ws.root.join("recovery"),
+        ws.root.join("locks"),
+        Arc::new(|_| {}),
+    );
+    service.build_voice(&voice).unwrap();
+
+    // Warm judge cache (1 miss).
+    let _ = service.judge_text(&voice, "Plain draft.", None).unwrap();
+    assert_eq!(service.judge_cache_stats(), (0, 1));
+
+    // Start, snapshot, and finish an AI-first session with check + promote + rebuild.
+    let draft = ws.write(
+        "drafts/opener.md",
+        "We should delve into the seamless tapestry of ideas.\n",
+    );
+    let started = service
+        .session_start(&SessionStartRequest {
+            project: voice.clone(),
+            draft,
+            section: Some("notes".into()),
+            origin: "ai-first".into(),
+            sources: vec!["notes.md".into()],
+        })
+        .unwrap();
+    let session_id = started["id"].as_str().unwrap().to_string();
+
+    service
+        .session_snapshot(&SessionSnapshotRequest {
+            project: voice.clone(),
+            session: session_id.clone(),
+            after: "Start with the concrete idea directly.\n".into(),
+            notes: "Cut throat-clearing".into(),
+        })
+        .unwrap();
+
+    let finished = service
+        .session_finish(&SessionFinishRequest {
+            project: voice.clone(),
+            session: session_id.clone(),
+            final_path: None,
+            rebuild: true,
+            promote: true,
+            note: Some("Tightened opening line".into()),
+            checks: vec!["Cut \"seamless tapestry\" from openings.".into()],
+        })
+        .unwrap();
+    assert_eq!(finished["rebuilt"], serde_json::Value::Bool(true));
+    assert_eq!(finished["promotion"]["tier"], "gold");
+    let slug = finished["learnedPath"]
+        .as_str()
+        .unwrap()
+        .strip_prefix("gold/")
+        .unwrap()
+        .to_string();
+
+    // Rebuilding inside session_finish invalidated the stats cache, so the next judge
+    // reloads voice-stats.json from disk (misses == 2).
+    let _ = service.judge_text(&voice, "Plain draft.", None).unwrap();
+    assert_eq!(service.judge_cache_stats().1, 2);
+
+    // Re-finishing with the same final is idempotent (returns receipt); finishing
+    // with a different final MUST fail without mutating the receipt.
+    let idempotent = service
+        .session_finish(&SessionFinishRequest {
+            project: voice.clone(),
+            session: session_id.clone(),
+            final_path: None,
+            rebuild: false,
+            promote: false,
+            note: None,
+            checks: Vec::new(),
+        })
+        .unwrap();
+    assert_eq!(idempotent["sessionId"], finished["sessionId"]);
+    assert_eq!(idempotent["finalSha256"], finished["finalSha256"]);
+
+    let different_final = ws.write("drafts/different.md", "A completely different ending.\n");
+    let different_err = service
+        .session_finish(&SessionFinishRequest {
+            project: voice.clone(),
+            session: session_id.clone(),
+            final_path: Some(different_final),
+            rebuild: false,
+            promote: false,
+            note: None,
+            checks: Vec::new(),
+        })
+        .unwrap_err();
+    assert!(
+        different_err.to_string().contains("already finished"),
+        "expected already-finished error, got {different_err}"
+    );
+
+    // Tampering with before.md fails beforeSha256 validation.
+    fs::write(
+        voice.join("sessions").join(&session_id).join("before.md"),
+        "tampered baseline\n",
+    )
+    .unwrap();
+    let baseline_err = service
+        .session_finish(&SessionFinishRequest {
+            project: voice.clone(),
+            session: session_id,
+            final_path: None,
+            rebuild: false,
+            promote: false,
+            note: None,
+            checks: Vec::new(),
+        })
+        .unwrap_err();
+    assert!(
+        baseline_err.to_string().contains("immutable baseline"),
+        "expected immutable baseline error, got {baseline_err}"
+    );
+
+    // Demote back to edited, then promote to gold again via standalone promote IPC.
+    let demoted = service
+        .promote(&PromoteRequest {
+            project: voice.clone(),
+            slug: slug.clone(),
+            demote: true,
+        })
+        .unwrap();
+    assert_eq!(demoted["tier"], "edited");
+
+    let promoted = service
+        .promote(&PromoteRequest {
+            project: voice.clone(),
+            slug,
+            demote: false,
+        })
+        .unwrap();
+    assert_eq!(promoted["tier"], "gold");
+
+    // Save durable style & audience notes (create then append).
+    let style_created = service
+        .save_note(&SaveNoteRequest {
+            project: voice.clone(),
+            kind: "style".into(),
+            text: "Lead with the concrete example.".into(),
+        })
+        .unwrap();
+    assert!(style_created.created);
+    assert!(style_created.path.ends_with("STYLE.md"));
+
+    let style_appended = save_note(&SaveNoteRequest {
+        project: voice.clone(),
+        kind: "style".into(),
+        text: "Skip throat-clearing intros.".into(),
+    })
+    .unwrap();
+    assert!(!style_appended.created);
+    assert!(style_appended.appended);
+
+    let audience = service
+        .save_note(&SaveNoteRequest {
+            project: voice.clone(),
+            kind: "audience".into(),
+            text: "Readers want direct tradeoffs, not hype.".into(),
+        })
+        .unwrap();
+    assert!(audience.path.ends_with("AUDIENCE.md"));
+
+    let bad_kind = service
+        .save_note(&SaveNoteRequest {
+            project: voice.clone(),
+            kind: "unknown".into(),
+            text: "Ignored".into(),
+        })
+        .unwrap_err();
+    assert!(matches!(bad_kind, StudioError::Project { .. }));
+
+    // Standalone promote helper also works.
+    let bad_slug = promote(&PromoteRequest {
+        project: voice,
+        slug: "does-not-exist".into(),
+        demote: false,
+    })
+    .unwrap_err();
+    assert!(matches!(bad_slug, StudioError::Project { .. }));
 
     let _ = ws.dir;
 }

@@ -27,6 +27,9 @@ export function createUiButton(options: UiButtonOptions): UiButtonHandle {
   const button = document.createElement("button");
   button.type = "button";
   button.textContent = options.label;
+  if (options.disabled) {
+    button.disabled = true;
+  }
   if (options.ariaLabel) {
     button.setAttribute("aria-label", options.ariaLabel);
   }
@@ -54,6 +57,7 @@ export function createUiButton(options: UiButtonOptions): UiButtonHandle {
     button,
     setDisabled(disabled: boolean) {
       root.toggleAttribute("disabled", disabled);
+      button.disabled = disabled;
     },
     setActive(active: boolean) {
       button.dataset["active"] = String(active);

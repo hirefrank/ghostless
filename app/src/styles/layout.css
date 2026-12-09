@@ -946,6 +946,321 @@ body,
   background: var(--gl-status-danger);
 }
 
+/* Status bar pills and interactive controls */
+.gl-statusbar-pill {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--gl-border);
+  color: var(--gl-ink);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.gl-statusbar-faint {
+  color: var(--gl-ink-faint);
+}
+
+.gl-statusbar-btn {
+  height: 22px;
+  padding: 0 var(--gl-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius);
+  background: transparent;
+  color: var(--gl-ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gl-statusbar-btn:hover {
+  color: var(--gl-ink);
+  background: var(--gl-bg-elevated);
+  border-color: var(--gl-border);
+}
+
+/* Inspector note saving */
+.gl-inspector-note-input {
+  width: 100%;
+  padding: 6px var(--gl-space-2);
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+  resize: vertical;
+}
+
+.gl-inspector-note-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gl-space-1);
+}
+
+/* Rules & Checks dialog */
+.gl-rc-dialog {
+  width: min(760px, calc(100vw - 32px));
+}
+
+.gl-rc-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gl-space-2);
+  flex-wrap: wrap;
+}
+
+.gl-rc-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--gl-bg-subtle);
+  border: 1px solid var(--gl-border);
+  color: var(--gl-ink-muted);
+  font-size: 12px;
+}
+
+.gl-rc-notice {
+  padding: 6px var(--gl-space-2);
+  border-radius: var(--ui-radius);
+  background: var(--gl-warn-bg);
+  color: var(--gl-warn-ink);
+  font-size: 12px;
+}
+
+.gl-rc-error {
+  padding: 6px var(--gl-space-2);
+  border-radius: var(--ui-radius);
+  border: 1px solid var(--gl-status-danger);
+  color: var(--gl-status-danger);
+  font-size: 12px;
+}
+
+.gl-rc-scroll {
+  max-height: 50vh;
+  display: block;
+  position: relative;
+}
+
+.gl-rc-scroll ui-scroll-area-viewport {
+  display: block;
+  width: 100%;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.gl-rc-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-2);
+}
+
+.gl-rc-section-title {
+  margin: var(--gl-space-2) 0 0;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--gl-ink);
+}
+
+.gl-rc-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: var(--gl-space-3);
+  border: 1px solid var(--gl-border);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg-subtle);
+}
+
+.gl-rc-card-title {
+  font-weight: 600;
+  color: var(--gl-ink);
+  word-break: break-word;
+}
+
+.gl-rc-muted {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+  word-break: break-word;
+}
+
+.gl-rc-evidence {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  padding-left: var(--gl-space-2);
+  border-left: 2px solid var(--gl-border-strong);
+}
+
+.gl-rc-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gl-space-2);
+  margin-top: 2px;
+}
+
+.gl-rc-scope-select {
+  min-width: 140px;
+}
+
+.gl-rc-history-toggle {
+  align-self: flex-start;
+  border: 0;
+  background: transparent;
+  color: var(--gl-ink-muted);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 0;
+}
+
+.gl-rc-history-toggle:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.gl-rc-history-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: var(--gl-space-3);
+}
+
+/* Finish & Learn modal */
+.gl-finish-dialog {
+  width: min(560px, calc(100vw - 32px));
+}
+
+.gl-finish-caption {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+  line-height: 1.45;
+}
+
+.gl-finish-warning {
+  padding: 6px var(--gl-space-2);
+  border-radius: var(--ui-radius);
+  background: var(--gl-warn-bg);
+  color: var(--gl-warn-ink);
+  font-size: 12px;
+}
+
+.gl-finish-placeholder-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gl-space-2);
+  flex-wrap: wrap;
+}
+
+.gl-finish-field {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-1);
+}
+
+.gl-finish-textarea,
+.gl-finish-input {
+  width: 100%;
+  padding: 6px var(--gl-space-2);
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+}
+
+.gl-finish-promote-block {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* UI SDK Toast notifications region */
+.gl-toast-region {
+  position: fixed;
+  right: var(--gl-space-4);
+  bottom: calc(var(--gl-statusbar-height) + var(--gl-space-3));
+  z-index: 60;
+  width: min(360px, calc(100vw - 32px));
+  pointer-events: none;
+}
+
+.gl-toast-region [data-slot="toast-list"] {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-2);
+}
+
+.gl-toast-region ui-toast {
+  pointer-events: auto;
+  display: flex;
+  align-items: center;
+  gap: var(--gl-space-2);
+  padding: var(--gl-space-2) var(--gl-space-3);
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg-elevated);
+  color: var(--gl-ink);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
+}
+
+.gl-toast-region ui-toast[data-type="success"] {
+  border-left: 3px solid var(--gl-status-ok);
+}
+
+.gl-toast-region ui-toast[data-type="warning"] {
+  border-left: 3px solid var(--gl-status-warn);
+}
+
+.gl-toast-region ui-toast[data-type="error"] {
+  border-left: 3px solid var(--gl-status-danger);
+}
+
+.gl-toast-region ui-toast > div {
+  flex: 1;
+  min-width: 0;
+}
+
+.gl-toast-region ui-toast-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--gl-ink);
+}
+
+.gl-toast-region ui-toast-description {
+  font-size: 12px;
+  color: var(--gl-ink-muted);
+  margin-top: 2px;
+}
+
+.gl-toast-region ui-toast-action button {
+  height: 26px;
+  padding: 0 var(--gl-space-2);
+  border: 1px solid var(--gl-accent);
+  border-radius: var(--ui-radius);
+  background: var(--gl-accent-soft);
+  color: var(--gl-accent);
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.gl-toast-region ui-toast-close button {
+  border: 0;
+  background: transparent;
+  color: var(--gl-ink-muted);
+  cursor: pointer;
+  font-size: 15px;
+  line-height: 1;
+  padding: 2px 4px;
+}
+
 /* Narrow tiling-WM fallback */
 @media (max-width: 640px) {
   .gl-sidebar {

@@ -445,11 +445,25 @@ export interface SessionSnapshotParams {
 export interface SessionFinishParams {
   readonly project: string;
   readonly session: string;
-  readonly final?: string;
+  readonly finalPath?: string;
   readonly rebuild?: boolean;
   readonly promote?: boolean;
   readonly note?: string;
   readonly checks?: readonly string[];
+}
+
+export interface SessionFinishResult {
+  readonly sessionId?: string;
+  readonly origin?: string;
+  readonly section?: string | null;
+  readonly learnedPath?: string | null;
+  readonly tier?: string;
+  readonly rebuilt?: boolean;
+  readonly promotion?: PromoteResult;
+  readonly warnings?: readonly string[];
+  readonly checks?: readonly CheckRecord[];
+  readonly changes?: Readonly<Record<string, unknown>>;
+  readonly [key: string]: unknown;
 }
 
 export interface BuildSummaryResult {
@@ -458,6 +472,71 @@ export interface BuildSummaryResult {
   readonly bronzeFormatOnly: boolean;
   readonly warnings: readonly string[];
   readonly generatedAt: string;
+}
+
+export interface RuleExample {
+  readonly slug: string;
+  readonly receipt: string;
+  readonly before_snippet: string;
+  readonly after_snippet: string;
+}
+
+export interface RuleCounterexample {
+  readonly slug: string;
+  readonly receipt: string;
+  readonly snippet: string;
+}
+
+export interface RuleCandidate {
+  readonly id: string;
+  readonly kind: string;
+  readonly word: string;
+  readonly support: number;
+  readonly minimumSupport: number;
+  readonly pieces: readonly string[];
+  readonly receipts: readonly string[];
+  readonly sections: readonly string[];
+  readonly origins: readonly string[];
+  readonly examples: readonly RuleExample[];
+  readonly counterexamples: readonly RuleCounterexample[];
+}
+
+export interface ConfirmedRule extends RuleCandidate {
+  readonly scope?: string | null;
+  readonly confirmedAt?: string | null;
+}
+
+export interface SuppressedRule {
+  readonly id: string;
+  readonly kind: string;
+  readonly word: string;
+  readonly status: string;
+  readonly at?: string | null;
+}
+
+export interface RulesSummaryResult {
+  readonly minimumSupport: number;
+  readonly confirmed: readonly ConfirmedRule[];
+  readonly hypotheses: readonly RuleCandidate[];
+  readonly rejected: readonly SuppressedRule[];
+  readonly retired: readonly SuppressedRule[];
+}
+
+export interface CheckRecord {
+  readonly id: string;
+  readonly text?: string | null;
+  readonly span?: string | null;
+  readonly polarity?: string | null;
+  readonly pair?: string | null;
+  readonly section?: string | null;
+  readonly status?: string | null;
+  readonly at?: string | null;
+}
+
+export interface ChecksSummaryResult {
+  readonly confirmed: readonly CheckRecord[];
+  readonly pending: readonly CheckRecord[];
+  readonly rejected: readonly CheckRecord[];
 }
 
 export interface RulesDecideParams {
@@ -493,6 +572,13 @@ export interface PromoteParams {
   readonly project: string;
   readonly slug: string;
   readonly demote?: boolean;
+}
+
+export interface PromoteResult {
+  readonly slug?: string;
+  readonly tier?: string;
+  readonly confirmation?: string;
+  readonly [key: string]: unknown;
 }
 
 function compactRecord(
@@ -534,14 +620,14 @@ export interface IpcClient {
   sessionSnapshot(
     params: SessionSnapshotParams,
   ): Promise<Record<string, unknown>>;
-  sessionFinish(params: SessionFinishParams): Promise<Record<string, unknown>>;
+  sessionFinish(params: SessionFinishParams): Promise<SessionFinishResult>;
   build(params: ProjectScopedParams): Promise<BuildSummaryResult>;
-  rulesList(params: ProjectScopedParams): Promise<Record<string, unknown>>;
+  rulesList(params: ProjectScopedParams): Promise<RulesSummaryResult>;
   rulesDecide(params: RulesDecideParams): Promise<Record<string, unknown>>;
-  checksList(params: ProjectScopedParams): Promise<Record<string, unknown>>;
+  checksList(params: ProjectScopedParams): Promise<ChecksSummaryResult>;
   checksDecide(params: ChecksDecideParams): Promise<unknown>;
   saveNote(params: SaveNoteParams): Promise<SaveNoteResult>;
-  promote(params: PromoteParams): Promise<Record<string, unknown>>;
+  promote(params: PromoteParams): Promise<PromoteResult>;
 }
 
 const defaultEventSubscriber: StudioEventSubscriber = async (eventName, handler) => {
@@ -735,13 +821,13 @@ export function createIpcClient(
         compactRecord({
           project: params.project,
           session: params.session,
-          final: params.final,
+          finalPath: params.finalPath,
           rebuild: params.rebuild,
           promote: params.promote,
           note: params.note,
           checks: params.checks,
         }),
-      ) as Promise<Record<string, unknown>>;
+      ) as Promise<SessionFinishResult>;
     },
     build(params) {
       return invoker(IPC_COMMANDS.build, {
@@ -751,7 +837,7 @@ export function createIpcClient(
     rulesList(params) {
       return invoker(IPC_COMMANDS.rulesList, {
         project: params.project,
-      }) as Promise<Record<string, unknown>>;
+      }) as Promise<RulesSummaryResult>;
     },
     rulesDecide(params) {
       return invoker(
@@ -768,7 +854,7 @@ export function createIpcClient(
     checksList(params) {
       return invoker(IPC_COMMANDS.checksList, {
         project: params.project,
-      }) as Promise<Record<string, unknown>>;
+      }) as Promise<ChecksSummaryResult>;
     },
     checksDecide(params) {
       return invoker(
@@ -798,7 +884,7 @@ export function createIpcClient(
           slug: params.slug,
           demote: params.demote,
         }),
-      ) as Promise<Record<string, unknown>>;
+      ) as Promise<PromoteResult>;
     },
   };
 }

@@ -13,6 +13,16 @@ export type { UiScrollAreaHandle, UiScrollAreaOptions } from "./scroll-area.ts";
 export { createUiTabs } from "./tabs.ts";
 export type { UiTabSpec, UiTabsHandle, UiTabsOptions } from "./tabs.ts";
 
+export { createUiToastRegion } from "./toast.ts";
+export type {
+  UiToastAction,
+  UiToastInput,
+  UiToastRegionHandle,
+  UiToastRegionOptions,
+  UiToastSummary,
+  UiToastVariant,
+} from "./toast.ts";
+
 export { createUiToolbar } from "./toolbar.ts";
 export type {
   UiToolbarButtonItem,

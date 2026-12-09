@@ -15,6 +15,7 @@ export interface VoiceInspectorState {
   readonly placeholderToken?: string;
   readonly report: JudgeTextResult | null;
   readonly building?: boolean;
+  readonly pendingDecisionCount?: number;
 }
 
 export interface VoiceInspectorCallbacks {
@@ -26,6 +27,8 @@ export interface VoiceInspectorCallbacks {
   readonly onJumpWord: (word: string) => void;
   readonly onJumpExcerpt: (excerpt: string) => void;
   readonly onJumpCheck: (query: string, detail: string) => void;
+  readonly onSaveNote?: (kind: "style" | "audience", text: string) => void | Promise<void>;
+  readonly onOpenRulesChecks?: () => void;
 }
 
 export interface VoiceInspectorHandle {
@@ -485,6 +488,69 @@ export function createVoiceInspector(
       }
     }
     col.appendChild(liveBox);
+
+    if (callbacks.onOpenRulesChecks) {
+      const reviewBox = document.createElement("div");
+      reviewBox.className = "gl-inspector-group";
+      const pending = state.pendingDecisionCount ?? 0;
+      const reviewLabel =
+        pending > 0 ? `Rules & Checks (${pending})` : "Rules & Checks";
+      reviewBox.appendChild(
+        createActionButton(reviewLabel, {
+          className: "gl-inspector-action-btn",
+          testId: "inspector-open-rules-checks",
+          onClick: () => callbacks.onOpenRulesChecks?.(),
+        }),
+      );
+      col.appendChild(reviewBox);
+    }
+
+    if (callbacks.onSaveNote) {
+      const noteBox = document.createElement("div");
+      noteBox.className = "gl-inspector-group";
+      noteBox.dataset["testid"] = "inspector-save-note";
+      noteBox.appendChild(createQuietLabel("Save voice note"));
+
+      const noteInput = document.createElement("textarea");
+      noteInput.className = "gl-inspector-note-input";
+      noteInput.rows = 2;
+      noteInput.placeholder = "Save a durable rule (STYLE.md) or reader note (AUDIENCE.md)…";
+      noteInput.dataset["testid"] = "inspector-note-input";
+      noteBox.appendChild(noteInput);
+
+      const noteActions = document.createElement("div");
+      noteActions.className = "gl-inspector-note-actions";
+      noteActions.appendChild(
+        createActionButton("Save to STYLE.md", {
+          className: "gl-inspector-action-btn",
+          testId: "inspector-save-style-note",
+          onClick: () => {
+            const text = noteInput.value.trim();
+            if (text.length === 0) {
+              return;
+            }
+            noteInput.value = "";
+            void callbacks.onSaveNote?.("style", text);
+          },
+        }),
+      );
+      noteActions.appendChild(
+        createActionButton("Save to AUDIENCE.md", {
+          className: "gl-inspector-action-btn",
+          testId: "inspector-save-audience-note",
+          onClick: () => {
+            const text = noteInput.value.trim();
+            if (text.length === 0) {
+              return;
+            }
+            noteInput.value = "";
+            void callbacks.onSaveNote?.("audience", text);
+          },
+        }),
+      );
+      noteBox.appendChild(noteActions);
+      col.appendChild(noteBox);
+    }
 
     return col;
   };

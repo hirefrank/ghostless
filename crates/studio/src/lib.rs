@@ -14,6 +14,7 @@ pub mod fs_policy;
 pub mod judge;
 pub mod recovery;
 pub mod runtime;
+pub mod voice;
 pub mod watcher;
 pub mod workspace;
 
@@ -33,6 +34,9 @@ pub use fs_policy::{
     FileKind, file_kind, is_contained_in, is_protected_voice_path, is_protected_voice_relative,
     natural_cmp,
 };
+pub use ghostless_core::schema::{
+    BridgeBuildSummary, BridgeNoteSaveResult, ChecksSummary, RuleSummary,
+};
 pub use judge::{
     NEEDS_BUILD_ERROR, StatsCache, StudioJudgeReport, StudioJudgeResponse, build_voice_project,
     build_voice_with_cache, judge_text, judge_text_with_cache,
@@ -42,5 +46,13 @@ pub use recovery::{
     lock_path_for, read_recovery, recovery_path_for, with_path_lock, write_recovery,
 };
 pub use runtime::{EventSink, StudioService};
+pub use serde_json::{Map as JsonMap, Value as JsonValue};
+pub use voice::{
+    ChecksDecideRequest, PromoteRequest, RulesDecideRequest, SaveNoteRequest, SessionFinishRequest,
+    SessionSnapshotRequest, SessionStartRequest, checks_decide, checks_decide_with_lock_dir,
+    checks_list, promote, promote_with_lock_dir, rules_decide, rules_decide_with_lock_dir,
+    rules_list, save_note, save_note_with_lock_dir, session_finish, session_finish_with_cache,
+    session_snapshot, session_snapshot_with_lock_dir, session_start,
+};
 pub use watcher::{WATCH_DEBOUNCE, WatchBatch, WorkspaceWatcher, is_noise, is_voice_data};
 pub use workspace::{WorkspaceTree, WorkspaceTreeNode, scan_workspace_tree};

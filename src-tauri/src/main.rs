@@ -15,12 +15,14 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
-use ghostless_core::schema::BridgeBuildSummary;
 use ghostless_studio::{
+    BridgeBuildSummary, BridgeNoteSaveResult, ChecksDecideRequest, ChecksSummary,
     ConflictResolution, ConflictResolveResult, DocumentChangeAck, DocumentRegistration,
-    FlushReason, FlushReport, OpenFileResponse, PingResponse, RecoveryEntry,
-    ResolveProjectResponse, SaveFileRequest, SaveFileResponse, SessionListItem, StudioError,
-    StudioJudgeResponse, StudioService, WorkspaceTree,
+    FlushReason, FlushReport, JsonMap, JsonValue, OpenFileResponse, PingResponse, PromoteRequest,
+    RecoveryEntry, ResolveProjectResponse, RuleSummary, RulesDecideRequest, SaveFileRequest,
+    SaveFileResponse, SaveNoteRequest, SessionFinishRequest, SessionListItem,
+    SessionSnapshotRequest, SessionStartRequest, StudioError, StudioJudgeResponse, StudioService,
+    WorkspaceTree,
 };
 use tauri::{Emitter, Manager};
 
@@ -125,6 +127,145 @@ fn build(
     project: String,
 ) -> Result<BridgeBuildSummary, StudioError> {
     service.build_voice(Path::new(&project))
+}
+
+#[tauri::command]
+fn rules_list(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+) -> Result<RuleSummary, StudioError> {
+    service.rules_list(Path::new(&project))
+}
+
+#[tauri::command]
+fn rules_decide(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    action: String,
+    rule_id: String,
+    section: Option<String>,
+    global: Option<bool>,
+) -> Result<JsonMap<String, JsonValue>, StudioError> {
+    service.rules_decide(&RulesDecideRequest {
+        project: PathBuf::from(project),
+        action,
+        rule_id,
+        section,
+        global: global.unwrap_or(false),
+    })
+}
+
+#[tauri::command]
+fn checks_list(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+) -> Result<ChecksSummary, StudioError> {
+    service.checks_list(Path::new(&project))
+}
+
+#[tauri::command]
+fn checks_decide(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    action: String,
+    target: String,
+    section: Option<String>,
+    global: Option<bool>,
+    text: Option<String>,
+) -> Result<JsonValue, StudioError> {
+    service.checks_decide(&ChecksDecideRequest {
+        project: PathBuf::from(project),
+        action,
+        target,
+        section,
+        global: global.unwrap_or(false),
+        text,
+    })
+}
+
+#[tauri::command]
+fn session_start(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    draft: String,
+    section: Option<String>,
+    origin: Option<String>,
+    sources: Option<Vec<String>>,
+) -> Result<JsonMap<String, JsonValue>, StudioError> {
+    service.session_start(&SessionStartRequest {
+        project: PathBuf::from(project),
+        draft: PathBuf::from(draft),
+        section,
+        origin: origin.unwrap_or_else(|| "ai-first".to_string()),
+        sources: sources.unwrap_or_default(),
+    })
+}
+
+#[tauri::command]
+fn session_snapshot(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    session: String,
+    after: String,
+    notes: String,
+) -> Result<JsonMap<String, JsonValue>, StudioError> {
+    service.session_snapshot(&SessionSnapshotRequest {
+        project: PathBuf::from(project),
+        session,
+        after,
+        notes,
+    })
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+fn session_finish(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    session: String,
+    final_path: Option<String>,
+    rebuild: Option<bool>,
+    promote: Option<bool>,
+    note: Option<String>,
+    checks: Option<Vec<String>>,
+) -> Result<JsonMap<String, JsonValue>, StudioError> {
+    service.session_finish(&SessionFinishRequest {
+        project: PathBuf::from(project),
+        session,
+        final_path: final_path.map(PathBuf::from),
+        rebuild: rebuild.unwrap_or(false),
+        promote: promote.unwrap_or(false),
+        note,
+        checks: checks.unwrap_or_default(),
+    })
+}
+
+#[tauri::command]
+fn promote(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    slug: String,
+    demote: Option<bool>,
+) -> Result<JsonMap<String, JsonValue>, StudioError> {
+    service.promote(&PromoteRequest {
+        project: PathBuf::from(project),
+        slug,
+        demote: demote.unwrap_or(false),
+    })
+}
+
+#[tauri::command]
+fn save_note(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    kind: String,
+    text: String,
+) -> Result<BridgeNoteSaveResult, StudioError> {
+    service.save_note(&SaveNoteRequest {
+        project: PathBuf::from(project),
+        kind,
+        text,
+    })
 }
 
 #[tauri::command]
@@ -242,8 +383,17 @@ fn run_gui(launch: LaunchOptions) {
             open_file,
             save_file,
             sessions_list,
+            session_start,
+            session_snapshot,
+            session_finish,
             judge_text,
             build,
+            rules_list,
+            rules_decide,
+            checks_list,
+            checks_decide,
+            promote,
+            save_note,
             register_document,
             unregister_document,
             document_changed,

@@ -23,6 +23,7 @@ export interface UiDialogHandle {
   isOpen(): boolean;
   setTitle(title: string): void;
   setDescription(description: string): void;
+  setDismissible(dismissible: boolean): void;
   destroy(): void;
 }
 
@@ -83,6 +84,7 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
   root.appendChild(content);
 
   let openState = false;
+  let dismissible = options.dismissible !== false;
   const syncOpenState = (next: boolean) => {
     const changed = openState !== next;
     openState = next;
@@ -116,7 +118,7 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
   };
 
   const handleKeyDown = (event: KeyboardEvent) => {
-    if (openState && event.key === "Escape" && options.dismissible !== false) {
+    if (openState && event.key === "Escape" && dismissible) {
       event.preventDefault();
       event.stopPropagation();
       setOpen(false);
@@ -124,11 +126,13 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
   };
 
   const handleCloseClick = () => {
-    setOpen(false);
+    if (dismissible) {
+      setOpen(false);
+    }
   };
 
   const handleBackdropClick = (event: MouseEvent) => {
-    if (event.target === backdrop && options.dismissible !== false) {
+    if (event.target === backdrop && dismissible) {
       setOpen(false);
     }
   };
@@ -161,6 +165,15 @@ export function createUiDialog(options: UiDialogOptions): UiDialogHandle {
     setDescription(description: string) {
       descriptionElement.textContent = description;
       descriptionElement.hidden = description.length === 0;
+    },
+    setDismissible(next: boolean) {
+      dismissible = next;
+      if (next) {
+        root.removeAttribute("dismissible");
+      } else {
+        root.setAttribute("dismissible", "false");
+      }
+      closeBtn.disabled = !next;
     },
     destroy() {
       root.removeEventListener("openchange", handleOpenChange);

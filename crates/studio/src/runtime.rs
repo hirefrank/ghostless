@@ -10,7 +10,10 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use ghostless_core::schema::BridgeBuildSummary;
+use ghostless_core::schema::{
+    BridgeBuildSummary, BridgeNoteSaveResult, ChecksSummary, RuleSummary,
+};
+use serde_json::{Map, Value};
 
 use crate::autosave::{
     AutosaveManager, ConflictResolution, ConflictResolveResult, DocumentChangeAck,
@@ -21,6 +24,12 @@ use crate::judge::{
     StatsCache, StudioJudgeResponse, build_voice_with_cache, judge_text_with_cache,
 };
 use crate::recovery::{RecoveryEntry, default_lock_dir, default_recovery_dir};
+use crate::voice::{
+    ChecksDecideRequest, PromoteRequest, RulesDecideRequest, SaveNoteRequest, SessionFinishRequest,
+    SessionSnapshotRequest, SessionStartRequest, checks_decide_with_lock_dir, checks_list,
+    promote_with_lock_dir, rules_decide_with_lock_dir, rules_list, save_note_with_lock_dir,
+    session_finish_with_cache, session_snapshot_with_lock_dir, session_start,
+};
 use crate::watcher::{WATCH_DEBOUNCE, WorkspaceWatcher};
 
 /// Callback receiving emitted [`StudioEvent`] payloads.
@@ -49,6 +58,7 @@ impl Inner {
 pub struct StudioService {
     inner: Arc<(Mutex<Inner>, Condvar)>,
     judge_cache: Arc<Mutex<StatsCache>>,
+    lock_dir: PathBuf,
     timer_thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -64,7 +74,7 @@ impl StudioService {
     pub fn start_with_dirs(recovery_dir: PathBuf, lock_dir: PathBuf, sink: EventSink) -> Self {
         let inner = Arc::new((
             Mutex::new(Inner {
-                manager: AutosaveManager::new(recovery_dir, lock_dir),
+                manager: AutosaveManager::new(recovery_dir, lock_dir.clone()),
                 watcher: None,
                 sink,
                 started_at: Instant::now(),
@@ -82,6 +92,7 @@ impl StudioService {
         Self {
             inner,
             judge_cache: Arc::new(Mutex::new(StatsCache::new())),
+            lock_dir,
             timer_thread,
         }
     }
@@ -373,6 +384,71 @@ impl StudioService {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         build_voice_with_cache(&mut cache, project)
+    }
+
+    /// List mined voice rules and existing writer decisions (`rejected > retired > confirmed`).
+    pub fn rules_list(&self, project: &Path) -> Result<RuleSummary, StudioError> {
+        rules_list(project)
+    }
+
+    /// Apply a voice rule decision (`confirm`, `reject`, `retire`) under the service lock dir.
+    pub fn rules_decide(
+        &self,
+        request: &RulesDecideRequest,
+    ) -> Result<Map<String, Value>, StudioError> {
+        rules_decide_with_lock_dir(request, &self.lock_dir)
+    }
+
+    /// List confirmed, pending, and rejected edit checks (`rejected > confirmed`).
+    pub fn checks_list(&self, project: &Path) -> Result<ChecksSummary, StudioError> {
+        checks_list(project)
+    }
+
+    /// Apply a check decision (`confirm`, `reject`, `add`) under the service lock dir.
+    pub fn checks_decide(&self, request: &ChecksDecideRequest) -> Result<Value, StudioError> {
+        checks_decide_with_lock_dir(request, &self.lock_dir)
+    }
+
+    /// Start an edit session from a draft file.
+    pub fn session_start(
+        &self,
+        request: &SessionStartRequest,
+    ) -> Result<Map<String, Value>, StudioError> {
+        session_start(request)
+    }
+
+    /// Save a working session snapshot (`after.md` and `notes.md`) under the service lock dir.
+    pub fn session_snapshot(
+        &self,
+        request: &SessionSnapshotRequest,
+    ) -> Result<Map<String, Value>, StudioError> {
+        session_snapshot_with_lock_dir(request, &self.lock_dir)
+    }
+
+    /// Finish an edit session, optionally promoting to gold and rebuilding voice stats
+    /// (invalidating the service's mtime stats cache).
+    pub fn session_finish(
+        &self,
+        request: &SessionFinishRequest,
+    ) -> Result<Map<String, Value>, StudioError> {
+        let mut cache = self
+            .judge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        session_finish_with_cache(&mut cache, request, &self.lock_dir)
+    }
+
+    /// Promote or demote a learned AI-first edit pair between `edited` and `gold`.
+    pub fn promote(&self, request: &PromoteRequest) -> Result<Map<String, Value>, StudioError> {
+        promote_with_lock_dir(request, &self.lock_dir)
+    }
+
+    /// Save a durable editorial note (`style` -> `STYLE.md`, `audience` -> `AUDIENCE.md`).
+    pub fn save_note(
+        &self,
+        request: &SaveNoteRequest,
+    ) -> Result<BridgeNoteSaveResult, StudioError> {
+        save_note_with_lock_dir(request, &self.lock_dir)
     }
 
     /// Return `(hits, misses)` for the in-process mtime stats cache.

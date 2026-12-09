@@ -3,7 +3,6 @@ import {
   findPlaceholderRanges,
 } from "./editor/markdown-decor.ts";
 import {
-  countWords,
   createMarkdownEditor,
   type CursorPosition,
   type MarkdownEditorHandle,
@@ -18,19 +17,33 @@ import {
   type ExternalConflictDialogHandle,
 } from "./external-conflict-dialog.ts";
 import {
+  createFinishSessionDialog,
+  type FinishSessionDialogHandle,
+} from "./finish-session-dialog.ts";
+import {
   createIpcClient,
   isStudioIpcError,
+  type ChecksSummaryResult,
   type ExternalConflictInfo,
   type FlushReason,
   type FlushReport,
   type IpcClient,
   type JudgeTextResult,
+  type PromoteResult,
   type RecoveryEntry,
+  type RulesSummaryResult,
+  type SaveNoteResult,
   type SessionSummary,
   type StudioEvent,
   type WorkspaceTreeNode,
   type WorkspaceTreeResult,
 } from "./ipc.ts";
+import {
+  countPendingDecisions,
+  createRulesChecksDialog,
+  type RulesChecksDialogHandle,
+} from "./rules-checks-dialog.ts";
+import { createStatusBar, type StatusBarHandle } from "./status-bar.ts";
 import {
   isJudgeTarget,
   sectionForDocument,
@@ -43,9 +56,11 @@ import {
   createUiButton,
   createUiScrollArea,
   createUiTabs,
+  createUiToastRegion,
   createUiToolbar,
   createUiTree,
   type UiTabSpec,
+  type UiToastRegionHandle,
   type UiTreeNode,
 } from "./ui/index.ts";
 import {
@@ -64,6 +79,9 @@ export interface OpenSessionOptions {
   readonly voiceProject: string;
   readonly sessionId: string;
   readonly afterPath: string;
+  readonly beforePath?: string | null;
+  readonly origin?: string | null;
+  readonly section?: string | null;
   readonly title?: string;
   readonly readOnly?: boolean;
   readonly mirrorPath?: string | null;
@@ -91,6 +109,10 @@ export interface MountedApp {
   readonly preview: MarkdownPreviewHandle;
   readonly inspector: VoiceInspectorHandle;
   readonly conflictDialog: ExternalConflictDialogHandle;
+  readonly rulesChecksDialog: RulesChecksDialogHandle;
+  readonly finishDialog: FinishSessionDialogHandle;
+  readonly toasts: UiToastRegionHandle;
+  readonly statusBar: StatusBarHandle;
   getActiveTabId(): string | null;
   getActiveTab(): DocumentTab | null;
   getTabs(): readonly DocumentTab[];
@@ -104,6 +126,10 @@ export interface MountedApp {
   setAutosaveEnabled(enabled: boolean): Promise<boolean>;
   judgeActiveTab(): Promise<JudgeTextResult | null>;
   jumpNextPlaceholder(): boolean;
+  openRulesChecks(): Promise<void>;
+  openFinishSession(): Promise<boolean>;
+  promoteLearned(slug: string, demote?: boolean): Promise<PromoteResult | null>;
+  saveVoiceNote(kind: "style" | "audience", text: string): Promise<SaveNoteResult | null>;
   bootstrapFromLaunch(): Promise<void>;
   getViewMode(): DocumentViewMode;
   setViewMode(mode: DocumentViewMode): void;
@@ -118,6 +144,7 @@ export interface MountedApp {
 
 type TreeNodeAction =
   | { readonly kind: "file"; readonly path: string }
+  | { readonly kind: "rulesChecks" }
   | {
       readonly kind: "session";
       readonly voiceProject: string;
@@ -198,6 +225,7 @@ function buildSidebarTree(
   sessions: readonly SessionSummary[],
   voiceProject: string | null,
   actions: Map<string, TreeNodeAction>,
+  pendingDecisions = 0,
 ): { nodes: UiTreeNode[]; expanded: string[] } {
   actions.clear();
 
@@ -236,11 +264,20 @@ function buildSidebarTree(
   if (voiceProject !== null) {
     const guidePath = `${voiceProject.replace(/\/+$/, "")}/voice-guide.md`;
     const guideId = `file:${guidePath}`;
+    const rulesChecksId = "voice:rules-checks";
     actions.set(guideId, { kind: "file", path: guidePath });
+    actions.set(rulesChecksId, { kind: "rulesChecks" });
     sections.push({
       id: "section:voice",
       label: "Voice Project",
-      children: [{ id: guideId, label: "voice-guide.md", badge: "RO" }],
+      children: [
+        {
+          id: rulesChecksId,
+          label: "Rules & Checks",
+          ...(pendingDecisions > 0 ? { badge: String(pendingDecisions) } : {}),
+        },
+        { id: guideId, label: "voice-guide.md", badge: "RO" },
+      ],
     });
   }
 
@@ -344,11 +381,19 @@ export function mountApp(
   const judgeDelayMs = options.judgeDelayMs ?? 1200;
   let viewMode: DocumentViewMode = "write";
   let statusMessage = "Ready";
+  let autosaveEnabled = true;
+  let lastCursor: CursorPosition = { line: 1, col: 1, offset: 0 };
   let syncingEditor = false;
   let buildingVoice = false;
   let destroyed = false;
   let judgeRequestSeq = 0;
   let judgeTimer: ReturnType<typeof setTimeout> | null = null;
+  let cachedRules: RulesSummaryResult | null = null;
+  let cachedChecks: ChecksSummaryResult | null = null;
+  let rulesNeedRebuild = false;
+  let rulesDeciding = false;
+  let rulesError: string | null = null;
+  let rulesLoading = false;
   const treeActions = new Map<string, TreeNodeAction>();
   const lastSentContentByDoc = new Map<string, string>();
   const unlistenFns: Array<() => void> = [];
@@ -356,6 +401,10 @@ export function mountApp(
   const shell = document.createElement("div");
   shell.className = "gl-shell";
   shell.dataset["testid"] = "app-shell";
+
+  const toasts = createUiToastRegion({
+    ariaLabel: "Ghostless notifications",
+  });
 
   // Top toolbar bar
   const toolbarBar = document.createElement("header");
@@ -365,25 +414,25 @@ export function mountApp(
   brand.className = "gl-brand";
   brand.textContent = "Ghostless";
 
-  const statusTextEl = document.createElement("span");
-  statusTextEl.className = "gl-statusbar-item";
-  statusTextEl.dataset["testid"] = "status-message";
+  let statusBarHandle: StatusBarHandle | null = null;
+  let rulesChecksDialogHandle: RulesChecksDialogHandle | null = null;
+  let finishDialogHandle: FinishSessionDialogHandle | null = null;
 
-  const statusDocEl = document.createElement("span");
-  statusDocEl.className = "gl-statusbar-item";
-  statusDocEl.dataset["testid"] = "status-doc";
-
-  const statusCursorEl = document.createElement("span");
-  statusCursorEl.className = "gl-statusbar-item";
-  statusCursorEl.dataset["testid"] = "status-cursor";
-
-  const statusWordsEl = document.createElement("span");
-  statusWordsEl.className = "gl-statusbar-item";
-  statusWordsEl.dataset["testid"] = "status-words";
+  const syncStatusBar = () => {
+    statusBarHandle?.update({
+      activeTab: tabManager.getActiveTab(),
+      viewMode,
+      statusMessage,
+      cursor: lastCursor,
+      voiceProject,
+      judgeReport: tabManager.getActiveJudgeReport(voiceProject),
+      autosaveEnabled,
+    });
+  };
 
   const setStatus = (msg: string) => {
     statusMessage = msg;
-    statusTextEl.textContent = statusMessage;
+    statusBarHandle?.setStatusMessage(statusMessage);
   };
 
   let editorHandle: MarkdownEditorHandle | null = null;
@@ -421,6 +470,26 @@ export function mountApp(
         ariaLabel: "Toggle Voice Inspector",
         active: inspectorVisible,
         onClick: () => setInspectorVisible(!inspectorVisible),
+      },
+      {
+        kind: "button",
+        id: "rules-checks",
+        label: "Rules & Checks",
+        ariaLabel: "Review voice rules and checks",
+        disabled: voiceProject === null,
+        onClick: () => {
+          void openRulesChecks();
+        },
+      },
+      {
+        kind: "button",
+        id: "finish-session",
+        label: "Finish",
+        ariaLabel: "Finish active edit session",
+        disabled: true,
+        onClick: () => {
+          void openFinishSession();
+        },
       },
       {
         kind: "button",
@@ -474,14 +543,40 @@ export function mountApp(
     className: "gl-sidebar-scroll",
   });
 
+  const canFinishTab = (tab: DocumentTab | null): boolean =>
+    Boolean(
+      tab &&
+        tab.sessionId !== null &&
+        tab.voiceProject !== null &&
+        !tab.readOnly &&
+        !tab.sessionFinished,
+    );
+
   const syncTabsUi = () => {
     const active = tabManager.getActiveTab();
     tabsHandle.setTabs(toUiTabSpecs(tabManager.list()), active?.id ?? null);
     saveBtn.setDisabled(!active || active.readOnly);
+    toolbar.setDisabled("rules-checks", voiceProject === null);
+    toolbar.setDisabled("finish-session", !canFinishTab(active));
+    syncStatusBar();
   };
 
   let previewHandle: MarkdownPreviewHandle | null = null;
   let inspectorHandle: VoiceInspectorHandle | null = null;
+
+  const syncRulesChecksModal = () => {
+    const report = tabManager.getActiveJudgeReport(voiceProject);
+    rulesChecksDialogHandle?.update({
+      rules: cachedRules,
+      checks: cachedChecks,
+      ...(report?.availableSections ? { availableSections: report.availableSections } : {}),
+      loading: rulesLoading,
+      deciding: rulesDeciding,
+      building: buildingVoice,
+      needsRebuild: rulesNeedRebuild,
+      error: rulesError,
+    });
+  };
 
   const syncInspectorAndVoiceLens = () => {
     const active = tabManager.getActiveTab();
@@ -493,11 +588,14 @@ export function mountApp(
       text: active?.content ?? "",
       report,
       building: buildingVoice,
+      pendingDecisionCount: countPendingDecisions(cachedRules, cachedChecks),
     });
     editorHandle?.setVoiceLens({
       enabled: voiceLensEnabled,
       report,
     });
+    syncStatusBar();
+    syncRulesChecksModal();
   };
 
   const renderActiveTabInEditor = () => {
@@ -517,9 +615,10 @@ export function mountApp(
     if (viewMode === "preview") {
       previewHandle?.update(active.content);
     }
-    updateDocStatus(active, active.content);
-    updateCursorStatus(editorHandle.getCursor());
+    lastCursor = editorHandle.getCursor();
     saveBtn.setDisabled(active.readOnly);
+    toolbar.setDisabled("rules-checks", voiceProject === null);
+    toolbar.setDisabled("finish-session", !canFinishTab(active));
     syncInspectorAndVoiceLens();
   };
 
@@ -544,6 +643,10 @@ export function mountApp(
     defaultSelected: firstTab.id,
     onSelect: (nodeId) => {
       const action = treeActions.get(nodeId);
+      if (action?.kind === "rulesChecks") {
+        void openRulesChecks();
+        return;
+      }
       if (action?.kind === "file") {
         void openFile(action.path);
         return;
@@ -552,10 +655,16 @@ export function mountApp(
         const afterPath =
           action.session.afterPath ??
           `${action.voiceProject.replace(/\/+$/, "")}/${action.session.path}/after.md`;
+        const beforePath =
+          action.session.beforePath ??
+          `${action.voiceProject.replace(/\/+$/, "")}/${action.session.path}/before.md`;
         void openSession({
           voiceProject: action.voiceProject,
           sessionId: action.session.id,
           afterPath,
+          beforePath,
+          origin: action.session.origin ?? null,
+          section: action.session.section ?? null,
           title: action.session.sourceDraftName ?? action.session.id,
           readOnly: action.session.status === "finished",
         });
@@ -779,16 +888,229 @@ export function mountApp(
       }
       tabManager.invalidateVoiceAnalysis();
       buildingVoice = false;
+      rulesNeedRebuild = false;
       setStatus("Voice guide rebuilt");
+      toasts.notify({
+        id: "voice-build",
+        title: "Voice guide rebuilt",
+        variant: "success",
+      });
       syncInspectorAndVoiceLens();
       await judgeActiveTab();
     } catch (error) {
       if (!destroyed) {
         buildingVoice = false;
-        setStatus(formatIpcError(error, "voice guide"));
+        const msg = formatIpcError(error, "voice guide");
+        setStatus(msg);
+        toasts.notify({
+          id: "voice-build-error",
+          title: msg,
+          variant: "error",
+        });
         syncInspectorAndVoiceLens();
       }
     }
+  };
+
+  const refreshRulesAndChecks = async () => {
+    if (destroyed || voiceProject === null) {
+      return;
+    }
+    rulesLoading = true;
+    rulesError = null;
+    syncRulesChecksModal();
+    try {
+      const [rulesRes, checksRes] = await Promise.all([
+        client.rulesList({ project: voiceProject }),
+        client.checksList({ project: voiceProject }),
+      ]);
+      if (destroyed) {
+        return;
+      }
+      if (
+        rulesRes &&
+        typeof rulesRes === "object" &&
+        Array.isArray(rulesRes.hypotheses) &&
+        Array.isArray(rulesRes.confirmed)
+      ) {
+        cachedRules = rulesRes;
+      }
+      if (
+        checksRes &&
+        typeof checksRes === "object" &&
+        Array.isArray(checksRes.pending) &&
+        Array.isArray(checksRes.confirmed)
+      ) {
+        cachedChecks = checksRes;
+      }
+    } catch (error) {
+      if (!destroyed) {
+        rulesError = formatIpcError(error, "rules and checks");
+      }
+    } finally {
+      if (!destroyed) {
+        rulesLoading = false;
+        syncInspectorAndVoiceLens();
+      }
+    }
+  };
+
+  const openRulesChecks = async (): Promise<void> => {
+    if (destroyed || voiceProject === null) {
+      setStatus("Open a voice project to review rules and checks");
+      return;
+    }
+    rulesError = null;
+    const report = tabManager.getActiveJudgeReport(voiceProject);
+    rulesChecksDialogHandle?.open({
+      rules: cachedRules,
+      checks: cachedChecks,
+      ...(report?.availableSections ? { availableSections: report.availableSections } : {}),
+      loading: true,
+      deciding: rulesDeciding,
+      building: buildingVoice,
+      needsRebuild: rulesNeedRebuild,
+      error: null,
+    });
+    await refreshRulesAndChecks();
+  };
+
+  const saveVoiceNote = async (
+    kind: "style" | "audience",
+    text: string,
+  ): Promise<SaveNoteResult | null> => {
+    const trimmed = text.trim();
+    if (trimmed.length === 0) {
+      setStatus("Write a note before saving it");
+      return null;
+    }
+    if (voiceProject === null) {
+      setStatus("Open a voice project before saving a note");
+      return null;
+    }
+    setStatus("Saving note…");
+    try {
+      const saved = await client.saveNote({
+        project: voiceProject,
+        kind,
+        text: trimmed,
+      });
+      if (destroyed) {
+        return null;
+      }
+      const targetName =
+        saved.path.split("/").pop() ?? (kind === "style" ? "STYLE.md" : "AUDIENCE.md");
+      setStatus(`Saved note to ${targetName}`);
+      toasts.notify({
+        id: "voice-note",
+        title: `Saved note to ${targetName}`,
+        variant: "success",
+      });
+      return saved;
+    } catch (error) {
+      const msg = formatIpcError(error, kind === "style" ? "STYLE.md" : "AUDIENCE.md");
+      setStatus(`Could not save note: ${msg}`);
+      toasts.notify({
+        id: "voice-note-error",
+        title: `Could not save note: ${msg}`,
+        variant: "error",
+      });
+      return null;
+    }
+  };
+
+  const promoteLearned = async (
+    slug: string,
+    demote = false,
+  ): Promise<PromoteResult | null> => {
+    if (voiceProject === null) {
+      setStatus("Open a voice project first");
+      return null;
+    }
+    try {
+      const result = await client.promote({
+        project: voiceProject,
+        slug,
+        demote,
+      });
+      if (destroyed) {
+        return null;
+      }
+      const tier = result.tier ?? (demote ? "edited" : "gold");
+      const msg = demote
+        ? `Demoted ${slug} to ${tier}`
+        : `Promoted ${slug} to ${tier}`;
+      setStatus(msg);
+      toasts.notify({
+        id: `promote-${slug}`,
+        title: msg,
+        variant: "success",
+        action: {
+          label: "Rebuild",
+          onAction: () => buildVoiceGuide(),
+        },
+      });
+      return result;
+    } catch (error) {
+      const msg = formatIpcError(error, slug);
+      setStatus(msg);
+      toasts.notify({
+        id: "promote-error",
+        title: msg,
+        variant: "error",
+      });
+      return null;
+    }
+  };
+
+  const openFinishSession = async (): Promise<boolean> => {
+    const active = tabManager.getActiveTab();
+    if (!active || !canFinishTab(active) || !active.sessionId || !active.voiceProject) {
+      setStatus("Open an editable edit session before finishing");
+      return false;
+    }
+
+    // Save pending work first before opening Finish & Learn (`docs/EDITOR.md`).
+    if (active.dirty) {
+      const saved = await saveActiveTab();
+      if (!saved) {
+        return false;
+      }
+    }
+
+    // Load baseline before.md to check identical-draft guard and compute word delta.
+    const beforePath =
+      active.beforePath ?? active.path.replace(/\/after\.md$/, "/before.md");
+    let beforeContent = "";
+    try {
+      const beforeFile = await client.openFile({
+        path: beforePath,
+        voiceProject: active.voiceProject,
+      });
+      beforeContent = beforeFile.content;
+    } catch {
+      beforeContent = "";
+    }
+
+    const placeholders = findPlaceholderRanges(active.content).map((r) =>
+      active.content.slice(r.from, r.to),
+    );
+
+    finishDialogHandle?.open({
+      sessionId: active.sessionId,
+      voiceProject: active.voiceProject,
+      title: active.title,
+      origin: active.sessionOrigin ?? "ai-first",
+      section: active.sessionSection ?? null,
+      beforeContent,
+      afterContent: active.content,
+      placeholders,
+      syncStatus: active.mirrorPath
+        ? `Mirrored to ${active.mirrorPath}`
+        : "Session edits saved locally.",
+      hasExternalConflict: active.externalConflict !== null,
+    });
+    return true;
   };
 
   const inspector = createVoiceInspector({
@@ -824,6 +1146,12 @@ export function mountApp(
     onJumpCheck: (query, detail) => {
       jumpToCheck(query, detail);
     },
+    onOpenRulesChecks: () => {
+      void openRulesChecks();
+    },
+    onSaveNote: (kind, text) => {
+      void saveVoiceNote(kind, text);
+    },
   });
   inspectorHandle = inspector;
   inspector.setVisible(inspectorVisible);
@@ -833,48 +1161,30 @@ export function mountApp(
   workspace.appendChild(inspector.element);
 
   // Status bar
-  const statusBar = document.createElement("footer");
-  statusBar.className = "gl-statusbar";
-  statusBar.dataset["testid"] = "status-bar";
-  statusBar.setAttribute("role", "status");
-
-  const statusLeft = document.createElement("div");
-  statusLeft.className = "gl-statusbar-group";
-  statusLeft.appendChild(statusDocEl);
-  statusLeft.appendChild(statusTextEl);
-
-  const statusRight = document.createElement("div");
-  statusRight.className = "gl-statusbar-group";
-  statusRight.appendChild(statusCursorEl);
-  statusRight.appendChild(statusWordsEl);
-
-  statusBar.appendChild(statusLeft);
-  statusBar.appendChild(statusRight);
+  const statusBar = createStatusBar({
+    onToggleInspector: () => {
+      setInspectorVisible(!inspectorVisible);
+    },
+    onToggleAutosave: () => {
+      void setAutosaveEnabled(!autosaveEnabled);
+    },
+  });
+  statusBarHandle = statusBar;
 
   shell.appendChild(toolbarBar);
   shell.appendChild(workspace);
-  shell.appendChild(statusBar);
+  shell.appendChild(statusBar.element);
+  shell.appendChild(toasts.element);
 
   container.replaceChildren(shell);
 
   const updateCursorStatus = (cursor: CursorPosition) => {
-    statusCursorEl.textContent = `Ln ${cursor.line}, Col ${cursor.col}`;
+    lastCursor = cursor;
+    statusBar.setCursor(cursor);
   };
 
-  const updateDocStatus = (tab: DocumentTab, content: string) => {
-    const mode =
-      viewMode === "preview"
-        ? "Preview"
-        : tab.readOnly
-          ? "Read-only"
-          : tab.dirty
-            ? "Modified"
-            : "Write";
-    const displayPath = tab.relPath ?? tab.path;
-    const suffix = tab.sessionLocalOnly ? " · Session copy" : "";
-    statusDocEl.textContent = `${displayPath} · ${mode}${suffix}`;
-    const words = countWords(content);
-    statusWordsEl.textContent = `${words} ${words === 1 ? "word" : "words"}`;
+  const updateDocStatus = (_tab: DocumentTab, _content: string) => {
+    syncStatusBar();
   };
 
   const editor = createMarkdownEditor({
@@ -955,16 +1265,224 @@ export function mountApp(
   const setAutosaveEnabled = async (enabled: boolean): Promise<boolean> => {
     try {
       const result = await client.setAutosaveEnabled({ enabled });
+      autosaveEnabled = typeof result === "boolean" ? result : enabled;
       setStatus(
-        result
+        autosaveEnabled
           ? "Auto-save files enabled"
           : "Auto-save files paused (recovery copies active)",
       );
-      return result;
+      syncStatusBar();
+      return autosaveEnabled;
     } catch {
+      autosaveEnabled = enabled;
+      syncStatusBar();
       return enabled;
     }
   };
+
+  const rulesChecksDialog = createRulesChecksDialog(shell, {
+    onRuleDecide: async (decision) => {
+      if (destroyed || voiceProject === null || rulesDeciding) {
+        return;
+      }
+      rulesDeciding = true;
+      rulesError = null;
+      syncRulesChecksModal();
+      try {
+        await client.rulesDecide({
+          project: voiceProject,
+          action: decision.action,
+          ruleId: decision.ruleId,
+          ...(decision.section !== undefined ? { section: decision.section } : {}),
+          ...(decision.global !== undefined ? { global: decision.global } : {}),
+        });
+        if (destroyed) {
+          return;
+        }
+        rulesNeedRebuild = true;
+        const verb =
+          decision.action === "confirm"
+            ? "Confirmed"
+            : decision.action === "retire"
+              ? "Retired"
+              : "Rejected";
+        const msg = `${verb} rule ${decision.ruleId}`;
+        setStatus(msg);
+        toasts.notify({
+          id: "voice-decision",
+          title: msg,
+          description: "Rebuild the voice guide to apply this decision.",
+          variant: "success",
+          action: {
+            label: "Rebuild",
+            onAction: () => buildVoiceGuide(),
+          },
+        });
+        await refreshRulesAndChecks();
+      } catch (error) {
+        if (!destroyed) {
+          const msg = formatIpcError(error, decision.ruleId);
+          rulesError = msg;
+          setStatus(msg);
+          toasts.notify({
+            id: "voice-decision-error",
+            title: msg,
+            variant: "error",
+          });
+        }
+      } finally {
+        if (!destroyed) {
+          rulesDeciding = false;
+          syncRulesChecksModal();
+        }
+      }
+    },
+    onCheckDecide: async (decision) => {
+      if (destroyed || voiceProject === null || rulesDeciding) {
+        return;
+      }
+      rulesDeciding = true;
+      rulesError = null;
+      syncRulesChecksModal();
+      try {
+        await client.checksDecide({
+          project: voiceProject,
+          action: decision.action,
+          target: decision.target,
+          ...(decision.section !== undefined ? { section: decision.section } : {}),
+          ...(decision.global !== undefined ? { global: decision.global } : {}),
+        });
+        if (destroyed) {
+          return;
+        }
+        rulesNeedRebuild = true;
+        const verb = decision.action === "confirm" ? "Confirmed" : "Rejected";
+        const msg = `${verb} edit check`;
+        setStatus(msg);
+        toasts.notify({
+          id: "voice-decision",
+          title: msg,
+          description: "Rebuild the voice guide to apply this decision.",
+          variant: "success",
+          action: {
+            label: "Rebuild",
+            onAction: () => buildVoiceGuide(),
+          },
+        });
+        await refreshRulesAndChecks();
+      } catch (error) {
+        if (!destroyed) {
+          const msg = formatIpcError(error, decision.target);
+          rulesError = msg;
+          setStatus(msg);
+          toasts.notify({
+            id: "voice-decision-error",
+            title: msg,
+            variant: "error",
+          });
+        }
+      } finally {
+        if (!destroyed) {
+          rulesDeciding = false;
+          syncRulesChecksModal();
+        }
+      }
+    },
+    onRebuild: async () => {
+      await buildVoiceGuide();
+      await refreshRulesAndChecks();
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+  rulesChecksDialogHandle = rulesChecksDialog;
+
+  const finishDialog = createFinishSessionDialog(shell, {
+    onConfirm: async (payload) => {
+      const result = await client.sessionFinish({
+        project: payload.voiceProject,
+        session: payload.sessionId,
+        rebuild: payload.rebuild,
+        promote: payload.promote,
+        ...(payload.note.length > 0 ? { note: payload.note } : {}),
+        ...(payload.check.length > 0 ? { checks: [payload.check] } : {}),
+      });
+      if (destroyed) {
+        return;
+      }
+
+      const sessionTab = tabManager.findBySession(
+        payload.voiceProject,
+        payload.sessionId,
+      );
+      if (sessionTab) {
+        tabManager.markSessionFinished(sessionTab.id);
+        void client.unregisterDocument({ docId: sessionTab.id }).catch(() => {});
+      }
+
+      if (payload.rebuild || result.rebuilt) {
+        tabManager.invalidateVoiceAnalysis();
+        rulesNeedRebuild = false;
+      }
+      finishDialog.close();
+      syncTabsUi();
+      renderActiveTabInEditor();
+
+      const learnedPath =
+        typeof result.learnedPath === "string" ? result.learnedPath : null;
+      const slug =
+        learnedPath && learnedPath.startsWith("gold/")
+          ? learnedPath.slice("gold/".length)
+          : null;
+      const promotedTier =
+        typeof result.promotion?.tier === "string"
+          ? result.promotion.tier
+          : typeof result.tier === "string"
+            ? result.tier
+            : null;
+      const warnings = Array.isArray(result.warnings) ? result.warnings : [];
+      const summaryMsg =
+        warnings.length > 0
+          ? `Finished session ${payload.sessionId} (${warnings.join("; ")})`
+          : promotedTier
+            ? `Finished session ${payload.sessionId} (${promotedTier})`
+            : `Finished session ${payload.sessionId}`;
+
+      setStatus(summaryMsg);
+      const canOfferPromote =
+        result.origin === "ai-first" &&
+        !payload.promote &&
+        promotedTier !== "gold" &&
+        slug !== null;
+
+      toasts.notify({
+        id: `session-finish-${payload.sessionId}`,
+        title: summaryMsg,
+        ...(learnedPath ? { description: `Saved to ${learnedPath}` } : {}),
+        variant: warnings.length > 0 ? "warning" : "success",
+        ...(canOfferPromote && slug
+          ? {
+              action: {
+                label: "Promote to gold",
+                onAction: async () => {
+                  await promoteLearned(slug, false);
+                },
+              },
+            }
+          : {}),
+      });
+
+      void refreshRulesAndChecks();
+      void refreshSidebarFromWatcher(false, true);
+      if (payload.rebuild || result.rebuilt) {
+        await judgeActiveTab();
+      }
+    },
+    onJumpPlaceholder: () => {
+      jumpNextPlaceholder();
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+  finishDialogHandle = finishDialog;
 
   const conflictDialog = createExternalConflictDialog(shell, {
     onKeepMine: async (conflict) => {
@@ -1059,7 +1577,13 @@ export function mountApp(
       if (destroyed) {
         return;
       }
-      const { nodes, expanded } = buildSidebarTree(tree, sessions, voiceProject, treeActions);
+      const { nodes, expanded } = buildSidebarTree(
+        tree,
+        sessions,
+        voiceProject,
+        treeActions,
+        countPendingDecisions(cachedRules, cachedChecks),
+      );
       treeHandle.setNodes(nodes, { expanded });
     } catch {
       // Watcher refresh is best-effort.
@@ -1102,6 +1626,11 @@ export function mountApp(
           updateDocStatus(tab, tab.content);
         }
         setStatus(msg);
+        toasts.notify({
+          id: `save-failed-${tab.id}`,
+          title: msg,
+          variant: "error",
+        });
         break;
       }
       case "recoveryWritten": {
@@ -1118,13 +1647,25 @@ export function mountApp(
       case "externalConflict": {
         const conflict = event.conflict;
         tabManager.setExternalConflict(conflict.docId, conflict);
+        if (finishDialog.isOpen() && tabManager.getActiveTabId() === conflict.docId) {
+          finishDialog.setExternalConflict(true);
+        }
         syncTabsUi();
         conflictDialog.show(conflict);
-        setStatus(`Conflict: ${conflict.title} changed on disk`);
+        const msg = `Conflict: ${conflict.title} changed on disk`;
+        setStatus(msg);
+        toasts.notify({
+          id: `conflict-${conflict.docId}`,
+          title: msg,
+          variant: "warning",
+        });
         break;
       }
       case "conflictCleared": {
         tabManager.clearExternalConflict(event.docId);
+        if (finishDialog.isOpen() && tabManager.getActiveTabId() === event.docId) {
+          finishDialog.setExternalConflict(false);
+        }
         if (conflictDialog.getConflict()?.docId === event.docId) {
           conflictDialog.close();
         }
@@ -1148,7 +1689,13 @@ export function mountApp(
           renderActiveTabInEditor();
           scheduleJudge();
         }
-        setStatus(`${tab.title} updated on disk`);
+        const msg = `${tab.title} updated on disk`;
+        setStatus(msg);
+        toasts.notify({
+          id: `reload-${tab.id}`,
+          title: msg,
+          variant: "info",
+        });
         break;
       }
       case "workspaceChanged": {
@@ -1156,6 +1703,7 @@ export function mountApp(
           tabManager.invalidateVoiceAnalysis();
           syncInspectorAndVoiceLens();
           scheduleJudge();
+          void refreshRulesAndChecks();
         }
         if (event.treeChanged || event.voiceDataChanged) {
           void refreshSidebarFromWatcher(event.treeChanged, event.voiceDataChanged);
@@ -1182,7 +1730,13 @@ export function mountApp(
         return;
       }
       if (report.blockedClose) {
-        setStatus("Could not close: resolve unsaved changes or disk conflict first");
+        const msg = "Could not close: resolve unsaved changes or disk conflict first";
+        setStatus(msg);
+        toasts.notify({
+          id: "close-blocked",
+          title: msg,
+          variant: "warning",
+        });
       }
     })
     .then((unlisten) => {
@@ -1270,7 +1824,13 @@ export function mountApp(
       sessions = await client.sessionsList({ project: voiceProject });
     }
 
-    const { nodes, expanded } = buildSidebarTree(tree, sessions, voiceProject, treeActions);
+    const { nodes, expanded } = buildSidebarTree(
+      tree,
+      sessions,
+      voiceProject,
+      treeActions,
+      countPendingDecisions(cachedRules, cachedChecks),
+    );
     treeHandle.setNodes(nodes, { expanded });
 
     const folderName = tree.root.split("/").filter(Boolean).pop() ?? tree.root;
@@ -1290,6 +1850,7 @@ export function mountApp(
         ? `Workspace ready (${sessions.length} ${sessions.length === 1 ? "session" : "sessions"})`
         : "Workspace ready (plain Markdown)",
     );
+    toolbar.setDisabled("rules-checks", voiceProject === null);
     syncInspectorAndVoiceLens();
     scheduleJudge();
     return tree;
@@ -1399,6 +1960,11 @@ export function mountApp(
         sessionId: sessionOpts.sessionId,
         title: sessionOpts.title ?? opened.name,
         afterPath: opened.path,
+        ...(sessionOpts.beforePath !== undefined
+          ? { beforePath: sessionOpts.beforePath }
+          : {}),
+        ...(sessionOpts.origin !== undefined ? { sessionOrigin: sessionOpts.origin } : {}),
+        ...(sessionOpts.section !== undefined ? { sessionSection: sessionOpts.section } : {}),
         content: opened.content,
         sha256: opened.sha256,
         readOnly: sessionOpts.readOnly ?? opened.readOnly,
@@ -1599,6 +2165,10 @@ export function mountApp(
     preview,
     inspector,
     conflictDialog,
+    rulesChecksDialog,
+    finishDialog,
+    toasts,
+    statusBar,
     getActiveTabId() {
       return tabManager.getActiveTabId();
     },
@@ -1620,6 +2190,10 @@ export function mountApp(
     setAutosaveEnabled,
     judgeActiveTab,
     jumpNextPlaceholder,
+    openRulesChecks,
+    openFinishSession,
+    promoteLearned,
+    saveVoiceNote,
     bootstrapFromLaunch,
     getViewMode() {
       return viewMode;
@@ -1649,7 +2223,11 @@ export function mountApp(
       if (workspaceRoot !== null || voiceProject !== null) {
         void client.stopWatching().catch(() => {});
       }
+      finishDialog.destroy();
+      rulesChecksDialog.destroy();
       conflictDialog.destroy();
+      toasts.destroy();
+      statusBar.destroy();
       inspector.destroy();
       preview.destroy();
       editor.destroy();
