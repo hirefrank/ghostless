@@ -30,6 +30,32 @@ use crate::launch::{
 /// Skill folders bundled by ghostless.
 pub const SKILLS: &[&str] = &["ghostless-draft", "ghostless-edit", "ghostless-learn"];
 
+/// Skill Markdown files embedded directly into the binary via `include_str!`.
+///
+/// Order matches [`SKILLS`]. Enables standalone `ghostless install-skills`
+/// without an on-disk npm package or Git checkout (`docs/TAURI_PLAN.md` §9).
+pub const EMBEDDED_SKILLS: &[(&str, &str)] = &[
+    (
+        "ghostless-draft",
+        include_str!("../../../skills/ghostless-draft/SKILL.md"),
+    ),
+    (
+        "ghostless-edit",
+        include_str!("../../../skills/ghostless-edit/SKILL.md"),
+    ),
+    (
+        "ghostless-learn",
+        include_str!("../../../skills/ghostless-learn/SKILL.md"),
+    ),
+];
+
+/// Return the embedded `SKILL.md` contents for `name`, if known.
+pub fn embedded_skill(name: &str) -> Option<&'static str> {
+    EMBEDDED_SKILLS
+        .iter()
+        .find_map(|&(skill, content)| (skill == name).then_some(content))
+}
+
 /// Supported coding-agent harnesses and their skill-directory segments under `$HOME`.
 pub const AGENTS: &[(&str, &[&str])] = &[
     ("claude-code", &[".claude", "skills"]),
@@ -469,11 +495,11 @@ fn same_symlink_target(norm_abs: &str, resolved: &Path, candidate: &Path) -> boo
 
 fn owned(
     dest: &Path,
-    src: &Path,
+    src: Option<&Path>,
+    skill_name: &str,
     installed: &InstalledEntries,
     recorded_suite: Option<&Path>,
 ) -> bool {
-    let skill_name = src.file_name().and_then(|n| n.to_str()).unwrap_or("");
     if is_symlink(dest) {
         let Ok((abs_target, resolved)) = symlink_targets(dest) else {
             return false;
@@ -485,7 +511,9 @@ fn owned(
         {
             return true;
         }
-        if same_symlink_target(&abs_target, &resolved, src) {
+        if let Some(src_path) = src
+            && same_symlink_target(&abs_target, &resolved, src_path)
+        {
             return true;
         }
         if let Some(suite) = recorded_suite
@@ -582,6 +610,10 @@ fn utc_now_iso_micros() -> String {
 }
 
 /// Link or copy packaged skills into selected coding-agent harnesses.
+///
+/// Uses an on-disk suite (`skills/`) when available (preserving checkout/npm
+/// symlink & copy behavior), and falls back to the embedded `SKILL.md` assets
+/// compiled into the binary for standalone installs.
 pub fn install_skills(
     agent: &str,
     force: bool,
@@ -600,8 +632,28 @@ fn install_skills_with_writer(
     verbose: bool,
     stdout: &mut dyn Write,
 ) -> Result<i32, CoreError> {
-    let root = require_suite_root()?;
-    let transient = is_ephemeral_package(&root);
+    let disk_root = suite_root().filter(|root| root.join("skills").is_dir());
+    install_skills_with_root(
+        disk_root.as_deref(),
+        agent,
+        force,
+        copy,
+        no_launcher,
+        verbose,
+        stdout,
+    )
+}
+
+fn install_skills_with_root(
+    disk_root: Option<&Path>,
+    agent: &str,
+    force: bool,
+    copy: bool,
+    no_launcher: bool,
+    verbose: bool,
+    stdout: &mut dyn Write,
+) -> Result<i32, CoreError> {
+    let transient = disk_root.is_some_and(is_ephemeral_package);
     let custom = env::var("GHOSTLESS_SKILLS_DIR")
         .ok()
         .filter(|v| !v.is_empty());
@@ -617,7 +669,6 @@ fn install_skills_with_writer(
             .collect::<Result<Vec<_>, CoreError>>()?
     };
 
-    let source_dir = root.join("skills");
     let mut installed_entries = load_installed();
     let recorded_suite = recorded_suite_root();
     let mut installed = 0usize;
@@ -626,8 +677,10 @@ fn install_skills_with_writer(
     for (label, parent) in &targets {
         fs::create_dir_all(parent)?;
         for &skill in SKILLS {
-            let src = source_dir.join(skill);
-            if !src.join("SKILL.md").is_file() {
+            let disk_src = disk_root.map(|root| root.join("skills").join(skill));
+            if let Some(ref src) = disk_src
+                && !src.join("SKILL.md").is_file()
+            {
                 return Err(CoreError::project(format!(
                     "Missing packaged skill: {}",
                     src.display()
@@ -636,7 +689,13 @@ fn install_skills_with_writer(
             let dest = parent.join(skill);
             let present = is_symlink(&dest) || dest.exists();
             let is_owned = if present {
-                owned(&dest, &src, &installed_entries, recorded_suite.as_deref())
+                owned(
+                    &dest,
+                    disk_src.as_deref(),
+                    skill,
+                    &installed_entries,
+                    recorded_suite.as_deref(),
+                )
             } else {
                 false
             };
@@ -655,31 +714,45 @@ fn install_skills_with_writer(
                 }
                 remove_owned_or_forced(&dest)?;
             }
-            let method = if copy || transient {
-                copy_dir_recursive(&src, &dest)?;
-                atomic_write_text(&dest.join(COPY_MARKER), &format!("ghostless:{skill}\n"))?;
-                "copied"
-            } else {
-                #[cfg(unix)]
-                {
-                    std::os::unix::fs::symlink(&src, &dest)?;
-                }
-                #[cfg(not(unix))]
-                {
-                    copy_dir_recursive(&src, &dest)?;
-                }
-                "linked"
-            };
             let mut record = BTreeMap::new();
+            let method = if let Some(ref src) = disk_src {
+                let method = if copy || transient {
+                    copy_dir_recursive(src, &dest)?;
+                    atomic_write_text(&dest.join(COPY_MARKER), &format!("ghostless:{skill}\n"))?;
+                    "copied"
+                } else {
+                    #[cfg(unix)]
+                    {
+                        std::os::unix::fs::symlink(src, &dest)?;
+                    }
+                    #[cfg(not(unix))]
+                    {
+                        copy_dir_recursive(src, &dest)?;
+                    }
+                    "linked"
+                };
+                record.insert(
+                    "target".to_string(),
+                    resolve_path(src).to_string_lossy().into_owned(),
+                );
+                if let Some(root) = disk_root {
+                    record.insert(
+                        "suiteRoot".to_string(),
+                        resolve_path(root).to_string_lossy().into_owned(),
+                    );
+                }
+                method
+            } else {
+                let content = embedded_skill(skill).ok_or_else(|| {
+                    CoreError::project(format!("Missing embedded skill: {skill}"))
+                })?;
+                fs::create_dir_all(&dest)?;
+                atomic_write_text(&dest.join("SKILL.md"), content)?;
+                atomic_write_text(&dest.join(COPY_MARKER), &format!("ghostless:{skill}\n"))?;
+                record.insert("target".to_string(), "embedded".to_string());
+                "copied"
+            };
             record.insert("skill".to_string(), skill.to_string());
-            record.insert(
-                "target".to_string(),
-                resolve_path(&src).to_string_lossy().into_owned(),
-            );
-            record.insert(
-                "suiteRoot".to_string(),
-                resolve_path(&root).to_string_lossy().into_owned(),
-            );
             record.insert("method".to_string(), method.to_string());
             installed_entries.insert(norm_path(&dest), record);
             installed += 1;
@@ -698,7 +771,9 @@ fn install_skills_with_writer(
     if !config.exists() {
         atomic_write_text(&config, "{\"updateCheck\": true}\n")?;
     }
-    if !transient {
+    if let Some(root) = disk_root
+        && !transient
+    {
         atomic_write_text(&home.join("suite-root"), &format!("{}\n", root.display()))?;
     }
     atomic_write_text(&home.join("version"), &format!("{}\n", version()))?;
@@ -707,11 +782,13 @@ fn install_skills_with_writer(
         .create(true)
         .append(true)
         .open(home.join("logs").join("setup.log"))?;
+    let suite_label = disk_root
+        .map(|root| root.display().to_string())
+        .unwrap_or_else(|| "embedded".to_string());
     writeln!(
         log,
-        "{} install-skills suite={} installed={installed}",
+        "{} install-skills suite={suite_label} installed={installed}",
         utc_now_iso_micros(),
-        root.display()
     )?;
 
     writeln!(
@@ -720,11 +797,14 @@ fn install_skills_with_writer(
         skipped.len()
     )?;
     print_path_warning(stdout)?;
-    writeln!(
-        stdout,
-        "{}",
+    let launcher_line = if disk_root.is_some() {
         install_stable_launcher(!no_launcher, transient)?
-    )?;
+    } else if no_launcher {
+        "launcher skipped (--no-launcher)".to_string()
+    } else {
+        "launcher skipped (standalone binary)".to_string()
+    };
+    writeln!(stdout, "{launcher_line}")?;
     Ok(0)
 }
 
@@ -857,7 +937,7 @@ fn reset_with_io(
     stdin_reader: &mut dyn BufRead,
     stdout: &mut dyn Write,
 ) -> Result<i32, CoreError> {
-    let root = require_suite_root()?;
+    let root = suite_root().filter(|r| r.join("skills").is_dir());
     let mut targets: Vec<(String, PathBuf)> = selected_agents(agent)?
         .into_iter()
         .map(|name| {
@@ -908,10 +988,12 @@ fn reset_with_io(
     for (_, parent) in &targets {
         for &skill in SKILLS {
             let dest = parent.join(skill);
+            let disk_src = root.as_ref().map(|r| r.join("skills").join(skill));
             if is_symlink(&dest) || dest.exists() {
                 if owned(
                     &dest,
-                    &root.join("skills").join(skill),
+                    disk_src.as_deref(),
+                    skill,
                     &installed,
                     recorded_suite.as_deref(),
                 ) {
@@ -1998,5 +2080,132 @@ mod tests {
             Some("3.13.0".to_string())
         );
         assert_eq!(parse_python_version_line("not a version"), None);
+    }
+
+    #[test]
+    fn embedded_skills_match_repo_files_byte_for_byte() {
+        let repo_root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let skills_root = repo_root.join("skills");
+
+        let mut on_disk: Vec<String> = fs::read_dir(&skills_root)
+            .expect("read repo skills/")
+            .map(|entry| entry.expect("skills entry"))
+            .filter(|entry| entry.file_type().expect("file type").is_dir())
+            .map(|entry| entry.file_name().to_string_lossy().into_owned())
+            .collect();
+        on_disk.sort();
+
+        let embedded_names: Vec<&str> = EMBEDDED_SKILLS.iter().map(|&(name, _)| name).collect();
+        assert_eq!(embedded_names, SKILLS);
+        assert_eq!(
+            embedded_names,
+            on_disk.iter().map(String::as_str).collect::<Vec<_>>(),
+            "EMBEDDED_SKILLS must match every skill directory in skills/"
+        );
+
+        for &(name, embedded_content) in EMBEDDED_SKILLS {
+            assert_eq!(embedded_skill(name), Some(embedded_content));
+            let disk_bytes = fs::read(skills_root.join(name).join("SKILL.md"))
+                .unwrap_or_else(|err| panic!("read skills/{name}/SKILL.md: {err}"));
+            assert_eq!(
+                embedded_content.as_bytes(),
+                disk_bytes.as_slice(),
+                "embedded bytes diverged from skills/{name}/SKILL.md"
+            );
+        }
+        assert_eq!(embedded_skill("no-such-skill"), None);
+    }
+
+    #[test]
+    fn install_skills_embedded_fallback_writes_matching_bytes_and_resets() {
+        let _lock = env_lock();
+        let guard = EnvGuard::new(HARNESS_ENV_KEYS);
+        clear_harness_env(&guard);
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path().join("home");
+        let empty = tmp.path().join("empty");
+        fs::create_dir_all(&empty).unwrap();
+        env::set_current_dir(&empty).unwrap();
+        guard.set("HOME", &home);
+        guard.set("GHOSTLESS_HOME", home.join(".ghostless"));
+
+        // Pre-seed a foreign skill directory to confirm preservation without --force.
+        let cursor_skills = home.join(".cursor/skills");
+        let foreign = cursor_skills.join("ghostless-draft");
+        fs::create_dir_all(&foreign).unwrap();
+        fs::write(foreign.join("SKILL.md"), "user custom skill\n").unwrap();
+
+        let mut out = Vec::new();
+        assert_eq!(
+            install_skills_with_root(None, "cursor", false, false, false, true, &mut out).unwrap(),
+            0
+        );
+        let text = String::from_utf8(out).unwrap();
+        assert!(text.contains("kept "));
+        assert!(text.contains("ghostless skills installed: 2; existing paths kept: 1"));
+        assert!(text.contains("launcher skipped (standalone binary)"));
+        assert!(!home.join(".ghostless/suite-root").exists());
+
+        // Foreign skill preserved; other two match embedded/disk bytes identically.
+        assert_eq!(
+            fs::read_to_string(foreign.join("SKILL.md")).unwrap(),
+            "user custom skill\n"
+        );
+        let repo_skills = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../skills");
+        for &skill in &["ghostless-edit", "ghostless-learn"] {
+            let dest = cursor_skills.join(skill);
+            assert!(
+                !is_symlink(&dest),
+                "embedded install must copy, not symlink"
+            );
+            assert_eq!(
+                fs::read(dest.join("SKILL.md")).unwrap(),
+                fs::read(repo_skills.join(skill).join("SKILL.md")).unwrap(),
+                "installed {skill}/SKILL.md bytes must match repo file"
+            );
+            assert_eq!(
+                fs::read_to_string(dest.join(COPY_MARKER)).unwrap(),
+                format!("ghostless:{skill}\n")
+            );
+        }
+
+        // Re-running with --force replaces the foreign directory and updates owned copies.
+        let mut force_out = Vec::new();
+        assert_eq!(
+            install_skills_with_root(None, "cursor", true, false, true, false, &mut force_out)
+                .unwrap(),
+            0
+        );
+        let force_text = String::from_utf8(force_out).unwrap();
+        assert!(force_text.contains("replacing "));
+        assert!(force_text.contains("ghostless skills installed: 3; existing paths kept: 0"));
+        assert!(force_text.contains("launcher skipped (--no-launcher)"));
+        assert_eq!(
+            fs::read(foreign.join("SKILL.md")).unwrap(),
+            fs::read(repo_skills.join("ghostless-draft/SKILL.md")).unwrap()
+        );
+
+        let manifest: Value = serde_json::from_str(
+            &fs::read_to_string(home.join(".ghostless").join(INSTALLED_MANIFEST)).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(manifest["entries"].as_object().unwrap().len(), 3);
+        for entry in manifest["entries"].as_object().unwrap().values() {
+            assert_eq!(entry["method"], "copied");
+            assert_eq!(entry["target"], "embedded");
+        }
+
+        // Reset removes all 3 embedded-installed skills without needing a suite_root.
+        let mut reset_out = Vec::new();
+        let mut empty_in = Cursor::new(Vec::<u8>::new());
+        assert_eq!(
+            reset_with_io("cursor", false, true, false, &mut empty_in, &mut reset_out).unwrap(),
+            0
+        );
+        let reset_text = String::from_utf8(reset_out).unwrap();
+        assert!(reset_text.contains("Reset complete (3 skill paths removed)."));
+        for &skill in SKILLS {
+            assert!(!cursor_skills.join(skill).exists());
+        }
     }
 }

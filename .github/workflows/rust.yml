@@ -13,6 +13,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
       - name: Install Rust toolchain from rust-toolchain.toml
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
@@ -20,5 +23,9 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint workspace
         run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      - name: Test workspace
+      - name: Test workspace (goldens + live Python/Rust bridge parity)
         run: cargo test --workspace --locked
+      - name: Verify Python golden oracle has no drift
+        run: python3 scripts/golden/capture.py --check
+      - name: Run headless smoke_editor checks against Rust binary
+        run: python3 scripts/smoke_editor_rust.py --headless-check
