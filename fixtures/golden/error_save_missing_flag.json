@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "save"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "error_save_missing_flag",
+  "setup": "sample",
+  "stderr": "usage: ghostless save [-h] (--style STYLE | --audience AUDIENCE)\n                      [--project PROJECT]\nghostless save: error: one of the arguments --style --audience is required\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "rules"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "rules_list_text",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Voice rules from edit receipts (minimum support: 3 distinct pieces)\n\nConfirmed (active)\n  none yet\n\nHypotheses (unconfirmed, not active)\n  none\n\nRejected (never active)\n  none\n\nRetired (no longer active)\n  none\n\nNo candidates yet. A word has to recur in enough distinct finished edits before it appears here.\n",
+  "written_files": []
+}

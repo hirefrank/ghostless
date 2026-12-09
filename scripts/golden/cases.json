@@ -1,0 +1,250 @@
+[
+  {
+    "name": "version",
+    "setup": "empty",
+    "argv": ["--version"]
+  },
+  {
+    "name": "version_short",
+    "setup": "empty",
+    "argv": ["-V"]
+  },
+  {
+    "name": "help",
+    "setup": "empty",
+    "argv": ["--help"]
+  },
+  {
+    "name": "locate_cwd",
+    "setup": "sample",
+    "argv": ["locate"]
+  },
+  {
+    "name": "locate_env",
+    "setup": "sample_from_empty",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_PROJECT": "{PROJECT}"
+    }
+  },
+  {
+    "name": "locate_no_project",
+    "setup": "empty",
+    "argv": ["locate"]
+  },
+  {
+    "name": "use_project",
+    "setup": "sample_from_empty",
+    "argv": ["use", "{PROJECT}"]
+  },
+  {
+    "name": "use_not_a_project",
+    "setup": "empty",
+    "argv": ["use", "{EMPTY}"]
+  },
+  {
+    "name": "which_with_project",
+    "setup": "sample",
+    "argv": ["which"]
+  },
+  {
+    "name": "which_no_project",
+    "setup": "empty",
+    "argv": ["which"]
+  },
+  {
+    "name": "init_no_git",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/new-voice", "--no-git"]
+  },
+  {
+    "name": "build_text",
+    "setup": "sample",
+    "argv": ["build"]
+  },
+  {
+    "name": "build_json",
+    "setup": "sample",
+    "argv": ["build", "--json"]
+  },
+  {
+    "name": "judge_closer_text",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "judge_closer_json",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--json"]
+  },
+  {
+    "name": "judge_ai_ish_text",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/ai-ish.md"]
+  },
+  {
+    "name": "judge_ai_ish_json",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/ai-ish.md", "--json"]
+  },
+  {
+    "name": "judge_section_notes",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "notes", "--json"]
+  },
+  {
+    "name": "judge_edge_crlf_frontmatter_comments_fences",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/edge-md.md", "--json"],
+    "files": {
+      "edge-md.md": "---\r\nsection: notes\r\ntitle: delve\r\n---\r\n\r\n# Heading with delve\r\n\r\n<!-- delve tapestry It's not X, it's Y. -->\r\n\r\nI keep [the note](https://example.test/delve) short. I'm writing with `delve` kept out.\r\n\r\n```python\r\n# It's not a note, it's a framework.\r\ndelve = 'tapestry'\r\n```\r\n\r\n~~~\r\nmore fenced code with leverage\r\n~~~\r\n\r\n![alt delve](img.png)\r\n\r\nAnd I stop before it gets tidy. So I don't over-explain.\r\n"
+    }
+  },
+  {
+    "name": "judge_edge_non_ascii_emdash_contractions",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/edge-unicode.md", "--json"],
+    "files": {
+      "edge-unicode.md": "Café notes stay naïve — and résumé lines don\u2019t stretch. I\u2019m keeping Straße plain -- no fuss.\n\nHe\u2019s late, and Frank\u2019s coffee cools – fast. [WRITER: your take]\n\nAnd I\u2019ll stop there. But I won\u2019t pad it.\n"
+    }
+  },
+  {
+    "name": "judge_missing_file_dash",
+    "setup": "sample_built",
+    "argv": ["judge", "-"],
+    "stdin": "I keep the note short.\n"
+  },
+  {
+    "name": "rules_list_text",
+    "setup": "sample_built",
+    "argv": ["rules"]
+  },
+  {
+    "name": "rules_list_json",
+    "setup": "sample_built",
+    "argv": ["rules", "--json"]
+  },
+  {
+    "name": "checks_list_text",
+    "setup": "sample_built",
+    "argv": ["checks"]
+  },
+  {
+    "name": "checks_list_json",
+    "setup": "sample_built",
+    "argv": ["checks", "--json"]
+  },
+  {
+    "name": "export_default",
+    "setup": "sample_built",
+    "argv": ["export"]
+  },
+  {
+    "name": "sessions_empty_text",
+    "setup": "sample",
+    "argv": ["sessions"]
+  },
+  {
+    "name": "sessions_empty_json",
+    "setup": "sample",
+    "argv": ["sessions", "--json"]
+  },
+  {
+    "name": "start_session_json",
+    "setup": "sample",
+    "argv": ["start", "{PROJECT}/drafts/ai-ish.md", "--section", "notes", "--json"]
+  },
+  {
+    "name": "snapshot_stdin",
+    "setup": "sample_with_session",
+    "argv": ["snapshot", "--session", "{TODAY}-notes"],
+    "stdin": "{\"after\": \"I keep the note short.\\n\", \"notes\": \"Cut the filler.\"}\n"
+  },
+  {
+    "name": "finish_session_json",
+    "setup": "sample_with_session",
+    "argv": ["finish", "{PROJECT}/drafts/closer.md", "--note", "Tightened the draft.", "--json"]
+  },
+  {
+    "name": "learn_pair",
+    "setup": "sample",
+    "argv": [
+      "learn",
+      "--before",
+      "{PROJECT}/drafts/ai-ish.md",
+      "--after",
+      "{PROJECT}/drafts/closer.md",
+      "--section",
+      "notes",
+      "--date",
+      "2026-01-02"
+    ]
+  },
+  {
+    "name": "save_style",
+    "setup": "sample",
+    "argv": ["save", "--style", "Every claim needs a concrete source."]
+  },
+  {
+    "name": "eval_json",
+    "setup": "sample",
+    "argv": ["eval", "--json"]
+  },
+  {
+    "name": "error_unknown_command",
+    "setup": "empty",
+    "argv": ["not-a-command"]
+  },
+  {
+    "name": "error_missing_judge_arg",
+    "setup": "sample",
+    "argv": ["judge"]
+  },
+  {
+    "name": "error_save_missing_flag",
+    "setup": "sample",
+    "argv": ["save"]
+  },
+  {
+    "name": "bridge_ping",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"ping\"}\n"
+  },
+  {
+    "name": "bridge_resolve_project",
+    "setup": "sample_from_empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"resolve_project\",\"params\":{\"path\":\"{PROJECT}\"}}\n{\"id\":2,\"method\":\"resolve_project\",\"params\":{\"path\":\"{EMPTY}\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short. I'm writing the way I talk. And I leave the real take for you.\"}}\n"
+  },
+  {
+    "name": "bridge_rules_list",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"rules_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_checks_list",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"checks_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_malformed_json",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{not valid json\n"
+  },
+  {
+    "name": "bridge_protocol_errors",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "[]\n{\"id\":\"a\",\"method\":\"bogus\"}\n{\"id\":2,\"method\":\"ping\",\"params\":\"bad\"}\n"
+  }
+]

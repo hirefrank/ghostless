@@ -19,6 +19,7 @@
     "docs/",
     "fixtures/",
     "!fixtures/contracts/**",
+    "!fixtures/golden/**",
     "setup",
     "SCHEMA.md",
     "README.md",

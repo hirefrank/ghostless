@@ -1,0 +1,25 @@
+{
+  "argv": [
+    "snapshot",
+    "--session",
+    "{TODAY}-notes"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "snapshot_stdin",
+  "setup": "sample_with_session",
+  "stderr": "",
+  "stdin": "{\"after\": \"I keep the note short.\\n\", \"notes\": \"Cut the filler.\"}\n",
+  "stdout": "{\"id\": \"<TODAY>-notes\", \"path\": \"sessions/<TODAY>-notes\", \"savedAt\": \"<TIMESTAMP>\"}\n",
+  "written_files": [
+    {
+      "content": "I keep the note short.\n",
+      "path": "project/sessions/<TODAY>-notes/after.md"
+    },
+    {
+      "content": "Cut the filler.",
+      "path": "project/sessions/<TODAY>-notes/notes.md"
+    }
+  ]
+}

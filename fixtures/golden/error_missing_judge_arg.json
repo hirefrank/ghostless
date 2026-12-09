@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "judge"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "error_missing_judge_arg",
+  "setup": "sample",
+  "stderr": "usage: ghostless judge [-h] [--section SECTION] [--project PROJECT] [--json]\n                       draft\nghostless judge: error: the following arguments are required: draft\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

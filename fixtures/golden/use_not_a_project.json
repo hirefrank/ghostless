@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "use",
+    "{EMPTY}"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "use_not_a_project",
+  "setup": "empty",
+  "stderr": "ghostless: Not a ghostless project: <TMP>/empty\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

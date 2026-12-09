@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "judge",
+    "{PROJECT}/drafts/closer.md"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "judge_closer_text",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "ghostless mechanical check: 75/100 (pass)\nsection: all\ncorpus: 5 pieces, 167 measured words (145 written), 14 sentences\nconfidence: low — Small sample: 167 measured words in 5 piece(s). Below 1500 words or 3 pieces, treat the score as a smoke test, not a verdict.\nThis checks measured patterns; it does not verify facts or whether the draft sounds like the writer.\n\nTargets\n  median sentence length: 6  target 7  ok\n  contractions per 1k: 76.9231  target 37.8151  high\n  first-person I per 1k: 179.4872  target 96.6387  high\n  questions per 1k: 0  target 4.6296  low\n  And/But/So opener share: 0.5  target 0.4  ok\n  median paragraph length: 19  target 21  ok\n  em dashes per 1k: 0  target 0  ok\n\nBanned words\n  none\n\nStructure\n  none\n",
+  "written_files": []
+}

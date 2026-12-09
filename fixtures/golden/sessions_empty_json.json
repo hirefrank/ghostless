@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "sessions",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "sessions_empty_json",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "[]\n",
+  "written_files": []
+}

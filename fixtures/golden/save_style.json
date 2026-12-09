@@ -1,0 +1,21 @@
+{
+  "argv": [
+    "save",
+    "--style",
+    "Every claim needs a concrete source."
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "save_style",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "appended to <TMP>/project/STYLE.md\nTracked, not uploaded. Review with `git diff` before committing.\nRun `ghostless build` to fold it into the guide.\n",
+  "written_files": [
+    {
+      "content": "# Style\n\n- <TODAY> Every claim needs a concrete source.\n",
+      "path": "project/STYLE.md"
+    }
+  ]
+}

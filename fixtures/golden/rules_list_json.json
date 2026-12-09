@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "rules",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "rules_list_json",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"minimumSupport\": 3,\n  \"confirmed\": [],\n  \"hypotheses\": [],\n  \"rejected\": [],\n  \"retired\": []\n}\n",
+  "written_files": []
+}

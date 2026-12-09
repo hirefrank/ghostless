@@ -1,0 +1,15 @@
+# Explicit list of golden cases ported to Rust and verified byte-for-byte.
+# Every fixtures/golden/*.json not listed here is counted as skipped by
+# crates/cli/tests/golden.rs.
+bridge_ping
+bridge_protocol_errors
+bridge_resolve_project
+locate_cwd
+locate_env
+locate_no_project
+use_not_a_project
+use_project
+version
+version_short
+which_no_project
+which_with_project

@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "judge",
+    "{PROJECT}/drafts/ai-ish.md"
+  ],
+  "env": {},
+  "exit_code": 1,
+  "files": {},
+  "name": "judge_ai_ish_text",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "ghostless mechanical check: 0/100 (fail)\nsection: all\ncorpus: 5 pieces, 167 measured words (145 written), 14 sentences\nconfidence: low — Small sample: 167 measured words in 5 piece(s). Below 1500 words or 3 pieces, treat the score as a smoke test, not a verdict.\nThis checks measured patterns; it does not verify facts or whether the draft sounds like the writer.\nReview flagged patterns and placeholders before publishing.\n\nTargets\n  median sentence length: 7  target 7  ok\n  contractions per 1k: 76.9231  target 37.8151  high\n  first-person I per 1k: 0  target 96.6387  low\n  questions per 1k: 0  target 4.6296  low\n  And/But/So opener share: 0  target 0.4  low\n  median paragraph length: 26  target 21  ok\n  em dashes per 1k: 76.9231  target 0  high\n\nBanned words\n  delve (1)\n  elevate (1)\n  furthermore (1)\n  seamless (1)\n  tapestry (1)\n\nStructure\n  not-x-its-y: It's not a note, it's a framework\n  triplet: clear, concise, and compelling\n  em-dash: 76.9231 per 1k vs target 0\n",
+  "written_files": []
+}

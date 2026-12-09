@@ -1,0 +1,31 @@
+{
+  "argv": [
+    "start",
+    "{PROJECT}/drafts/ai-ish.md",
+    "--section",
+    "notes",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "start_session_json",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"kind\": \"ghostless-edit-session\",\n  \"version\": 1,\n  \"id\": \"<TODAY>-notes\",\n  \"date\": \"<TODAY>\",\n  \"createdAt\": \"<TIMESTAMP>\",\n  \"section\": \"notes\",\n  \"origin\": \"ai-first\",\n  \"sources\": [],\n  \"sourceDraftName\": \"ai-ish.md\",\n  \"status\": \"open\",\n  \"beforeFile\": \"before.md\",\n  \"afterFile\": \"after.md\",\n  \"notesFile\": \"notes.md\",\n  \"receiptFile\": \"receipt.json\",\n  \"beforeSha256\": \"3997a463a54675ec4c06dc753059671ee581289e5767403cf7215c77b7598f64\",\n  \"path\": \"sessions/<TODAY>-notes\"\n}\n",
+  "written_files": [
+    {
+      "content": "It's not a note, it's a framework. Furthermore, we must delve into the clear, concise, and compelling path — a seamless tapestry — that will elevate the work.\n",
+      "path": "project/sessions/<TODAY>-notes/after.md"
+    },
+    {
+      "content": "It's not a note, it's a framework. Furthermore, we must delve into the clear, concise, and compelling path — a seamless tapestry — that will elevate the work.\n",
+      "path": "project/sessions/<TODAY>-notes/before.md"
+    },
+    {
+      "content": "{\n  \"kind\": \"ghostless-edit-session\",\n  \"version\": 1,\n  \"id\": \"<TODAY>-notes\",\n  \"date\": \"<TODAY>\",\n  \"createdAt\": \"<TIMESTAMP>\",\n  \"section\": \"notes\",\n  \"origin\": \"ai-first\",\n  \"sources\": [],\n  \"sourceDraftName\": \"ai-ish.md\",\n  \"status\": \"open\",\n  \"beforeFile\": \"before.md\",\n  \"afterFile\": \"after.md\",\n  \"notesFile\": \"notes.md\",\n  \"receiptFile\": \"receipt.json\",\n  \"beforeSha256\": \"3997a463a54675ec4c06dc753059671ee581289e5767403cf7215c77b7598f64\"\n}\n",
+      "path": "project/sessions/<TODAY>-notes/session.json"
+    }
+  ]
+}

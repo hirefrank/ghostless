@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {
+    "GHOSTLESS_PROJECT": "{PROJECT}"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "locate_env",
+  "setup": "sample_from_empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "<TMP>/project (via GHOSTLESS_PROJECT)\n",
+  "written_files": []
+}
