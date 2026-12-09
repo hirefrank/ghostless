@@ -3,6 +3,7 @@
 pub mod argparse;
 pub mod bridge;
 pub mod format;
+pub mod harness;
 pub mod launch;
 
 #[cfg(test)]
@@ -407,6 +408,21 @@ where
     T: Into<OsString> + Clone,
 {
     let raw_args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    if let Some(first) = raw_args.get(1) {
+        let cmd_name = first.to_string_lossy();
+        if harness::is_maintenance_command(&cmd_name) {
+            if cmd_name != "update" {
+                maybe_check_for_update(None);
+            }
+            return match harness::dispatch(&raw_args[1..]) {
+                Ok(code) => code,
+                Err(err) => {
+                    eprintln!("ghostless: {err}");
+                    2
+                }
+            };
+        }
+    }
     let parsed = match Cli::try_parse_from(&raw_args) {
         Ok(cli) => cli,
         Err(err) => {

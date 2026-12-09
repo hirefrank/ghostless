@@ -737,5 +737,151 @@
       "GHOSTLESS_LAUNCHER": "npm",
       "GHOSTLESS_NO_UPDATE": ""
     }
+  },
+  {
+    "name": "harness_doctor_no_project",
+    "setup": "empty_with_python_stub",
+    "argv": ["doctor"],
+    "env": {
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "harness_doctor_with_project_and_skills",
+    "setup": "sample_with_installed_skills",
+    "argv": ["doctor"],
+    "env": {
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "harness_agents_default",
+    "setup": "empty",
+    "argv": ["agents"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_agents_detected",
+    "setup": "empty",
+    "argv": ["agents"],
+    "env": {
+      "PATH": ""
+    },
+    "files": {
+      "home/.cursor/.keep": "",
+      "home/.config/opencode/.keep": ""
+    }
+  },
+  {
+    "name": "harness_routing",
+    "setup": "empty",
+    "argv": ["routing"]
+  },
+  {
+    "name": "harness_install_skills_link",
+    "setup": "empty",
+    "argv": ["install-skills", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_install_skills_copy",
+    "setup": "empty",
+    "argv": ["install-skills", "--agent", "cursor", "--copy", "--no-launcher", "--verbose"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_setup_alias",
+    "setup": "empty",
+    "argv": ["setup", "--agent", "cursor", "--no-launcher"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_reset_non_tty_error",
+    "setup": "empty",
+    "argv": ["reset", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_uninstall_non_tty_error",
+    "setup": "empty",
+    "argv": ["uninstall", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_reset_yes",
+    "setup": "home_with_installed_skills",
+    "argv": ["reset", "--agent", "cursor", "--yes"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_uninstall_yes",
+    "setup": "home_with_installed_skills",
+    "argv": ["uninstall", "--agent", "cursor", "--yes"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_update_checkout_clean",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": "{TMP}/bin"
+    }
+  },
+  {
+    "name": "harness_update_checkout_dirty",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_STUB_GIT_DIFF": "1"
+    }
+  },
+  {
+    "name": "harness_update_checkout_no_git",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_update_non_npm_error",
+    "setup": "temp_git_checkout",
+    "argv": ["update"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/plain-suite",
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_install_skills_help",
+    "setup": "empty",
+    "argv": ["install-skills", "--help"]
+  },
+  {
+    "name": "harness_install_skills_bad_flag",
+    "setup": "empty",
+    "argv": ["install-skills", "--unknown-flag"]
   }
 ]

@@ -1,0 +1,40 @@
+{
+  "argv": [
+    "setup",
+    "--agent",
+    "cursor",
+    "--no-launcher"
+  ],
+  "env": {
+    "PATH": ""
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_setup_alias",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "ghostless skills installed: 3; existing paths kept: 0\nlauncher skipped (--no-launcher)\n",
+  "written_files": [
+    {
+      "content": "{\"updateCheck\": true}\n",
+      "path": "home/.ghostless/config.json"
+    },
+    {
+      "content": "{\n  \"entries\": {\n    \"<TMP>/home/.cursor/skills/ghostless-draft\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-draft\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-draft\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-edit\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-edit\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-edit\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-learn\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-learn\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-learn\"\n    }\n  },\n  \"version\": 1\n}\n",
+      "path": "home/.ghostless/installed.json"
+    },
+    {
+      "content": "<TIMESTAMP> install-skills suite=<SUITE> installed=3\n",
+      "path": "home/.ghostless/logs/setup.log"
+    },
+    {
+      "content": "<SUITE>\n",
+      "path": "home/.ghostless/suite-root"
+    },
+    {
+      "content": "0.1.0\n",
+      "path": "home/.ghostless/version"
+    }
+  ]
+}

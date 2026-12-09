@@ -1,0 +1,66 @@
+{
+  "argv": [
+    "install-skills",
+    "--agent",
+    "cursor",
+    "--copy",
+    "--no-launcher",
+    "--verbose"
+  ],
+  "env": {
+    "PATH": ""
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_install_skills_copy",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "copied <TMP>/home/.cursor/skills/ghostless-draft\ncopied <TMP>/home/.cursor/skills/ghostless-edit\ncopied <TMP>/home/.cursor/skills/ghostless-learn\nchecked cursor: <TMP>/home/.cursor/skills\nghostless skills installed: 3; existing paths kept: 0\nlauncher skipped (--no-launcher)\n",
+  "written_files": [
+    {
+      "content": "ghostless:ghostless-draft\n",
+      "path": "home/.cursor/skills/ghostless-draft/.ghostless-installed"
+    },
+    {
+      "content": "---\nname: ghostless-draft\ndescription: Draft in the user's own voice from a local ghostless voice guide. Use when they ask for a draft, post, essay, newsletter, email, memo, or a rewrite that should sound like them. After writing, run ghostless judge. Leave placeholders with the token the voice guide names (default [WRITER: your take]) instead of inventing opinions, quotes, statistics, or anecdotes.\nlicense: MIT\nmetadata:\n  version: \"0.1.0\"\n---\n\n# Draft in the user's voice\n\nThe voice lives in a local ghostless project. Read `voice-guide.md`. Do not upload the corpus, transcripts, or gold edits.\n\n## Find the project\n\n```bash\nghostless locate\n```\n\nIf that fails, ask the user where the project is, or run `ghostless init` in the folder they choose. If `voice-guide.md` is missing, they need sources under `corpus/` and then `ghostless build`.\n\n## Write\n\n- Match the weighted targets in the guide (sentence length, contractions, I, openers, paragraphs, em dashes, questions).\n- Reach a first-person target with observational and opinion statements (\"I see this a lot\", \"I think\", \"I keep coming back to\"). Never invent an anecdote to hit the number — no \"I remember when...\" stories the writer did not tell you. If the piece needs a story only the writer can tell, leave it as a placeholder for them.\n- Do not use the ban list.\n- Follow `## Style` (what the piece must prove) and `## Audience` (who reads it) in `voice-guide.md` when present.\n- Under `## Voice rules`, follow confirmed rules (within their section scope). Ignore hypotheses — they are unconfirmed patterns waiting for the writer's decision (`ghostless rules`).\n- Use a signature phrase only when it fits. Do not stuff them in.\n- If the piece has a section the guide knows, keep that section's targets in mind.\n- Spoken-layer notes in the guide are already baked into the targets. Do not treat a transcript as a format sample.\n- Never invent a quote, a number, an anecdote, or the writer's opinion. Where the draft needs their take, insert a placeholder on its own line. Use the placeholder token the voice guide names in its Rules (default `[WRITER: ...]`); a guide may name the writer instead, e.g. `[FRANK: ...]`. `ghostless judge` flags any such placeholder for review.\n\n```text\n[WRITER: your take — what you need from them, in a few words]\n```\n\n## Then judge\n\nWrite the draft to a file and run:\n\n```bash\nghostless judge draft.md\nghostless judge draft.md --section notes\n```\n\nReview flagged banned words, confirmed `cut:` rule hits (respecting `--section` scope), tidy frames, and em dashes in context. `ghostless judge` enforces confirmed `cut:` rules automatically and ignores unconfirmed hypotheses. If `ghostless judge` warns that `voice-stats.json` is stale (or reports `\"stale\": true`), run `ghostless build` so targets, rules, and editorial notes reflect the latest corpus changes. The mechanical score does not check factual fidelity or prove the draft sounds like the writer. Do not \"fix\" a placeholder by guessing the opinion. Show the draft and the judge summary. One revision pass is enough unless the user asks for another. If the writer wants to revise in a resumable edit session, offer `ghostless start draft.md` (and `ghostless finish` when done).\n\n## Confirmed checks\n\nIf the voice guide has a Confirmed checks section, follow those sentences. They are judgments the writer saved from a real edit. The mechanical score does not see them, and it does not change. Do not invent a check, and do not soften one the writer confirmed.\n\nWhen this skill or `voice-guide.md` changes, regrade in a fresh session. Do not reuse a pass from the chat you are already in:\n\n```bash\nghostless eval\n```\n\nThe checks line is passes over checks, for example `12/14`. It counts the held-out befores, and each check's after file is the case that already passes. Leave the judge score as it is. Do not blend the two numbers, and do not send the draft to a model to grade it.\n",
+      "path": "home/.cursor/skills/ghostless-draft/SKILL.md"
+    },
+    {
+      "content": "ghostless:ghostless-edit\n",
+      "path": "home/.cursor/skills/ghostless-edit/.ghostless-installed"
+    },
+    {
+      "content": "---\nname: ghostless-edit\ndescription: Edit a user's own draft — tighten, cut, and push back — without sanding it into generic AI prose. Use when they ask to line-edit, cut, tighten, or review their writing. Show the cleaned draft and a short change list. Do not invent facts or opinions they did not write.\nlicense: MIT\nmetadata:\n  version: \"0.1.0\"\n---\n\n# Edit the user's draft\n\nThis is their draft. Make it sharper. Keep the voice they already have.\n\n## Before editing\n\nIf a ghostless project is available (`ghostless locate`, then `voice-guide.md`), use it so cuts match their sentence length, contractions, ban list, and confirmed rules under `## Voice rules` (ignore unconfirmed hypotheses; manage them with `ghostless rules`). Also read `## Style` / `## Audience` in `voice-guide.md` (from `STYLE.md` / `AUDIENCE.md`) so cuts preserve what the piece must prove and who reads it. If there is no project, still edit, and say that you are editing without a voice guide.\n\nFor a resumable edit session, run `ghostless start draft.md` to capture an immutable baseline and working copy (`sessions/<id>/after.md`), and `ghostless finish` once the writer says the edit is done. `ghostless edit draft.md` does that capture and opens the desktop editor when the editor binary is built.\n\n## What to do\n\n- Cut repetition, throat-clearing, and hedges.\n- Prefer their words. Do not swap in catalog AI-tells (`delve`, `tapestry`, `it's not X, it's Y`, neat triplets, extra em dashes).\n- Push back where a claim is vague or unsupported. Mark that in the change list. Do not invent the support.\n- Do not add opinions, anecdotes, quotes, or statistics they did not write. If something is missing, leave a placeholder with the token the voice guide names (default `[WRITER: your take]`) instead of filling it.\n\n## What to show\n\n1. The cleaned draft.\n2. A short change list: what you cut or moved, and any pushback. A handful of lines, not a memo.\n\nThen offer `ghostless judge` on the cleaned file when a voice guide exists (and run `ghostless build` if `judge` warns that `voice-stats.json` is stale). Do not run `ghostless learn` or `ghostless finish` unless they say the piece is finished. That is the capture skill.\n",
+      "path": "home/.cursor/skills/ghostless-edit/SKILL.md"
+    },
+    {
+      "content": "ghostless:ghostless-learn\n",
+      "path": "home/.cursor/skills/ghostless-learn/.ghostless-installed"
+    },
+    {
+      "content": "---\nname: ghostless-learn\ndescription: Capture a finished piece so ghostless can learn the writer's edits. Use when the user says a piece is done, final, or ready, and both the earlier draft and their final exist. Run ghostless learn, then ghostless build. A writer-first final becomes gold; an AI-first final is edited until promoted.\nlicense: MIT\nmetadata:\n  version: \"0.1.0\"\n---\n\n# Capture the edit\n\nWhen the user finishes a piece, store the earlier draft and their final. A writer-first final becomes gold; an AI-first final is measured as edited (paragraph length only, capped) until promoted. The diff feeds the voice guide either way. Everything stays on disk.\n\n## You need both files\n\n- `before` — the earlier draft. For an AI draft they edited, this is the AI draft (`--origin ai-first`, the default).\n- `after` — the writer's final.\n- If they wrote first and a model touched it before they finished, use `--origin writer-first`.\n- Ask which section it belongs to when the project uses sections. Don't guess a section if they have several and didn't say.\n\nIf you only have the final, say so and stop. Do not invent a before file.\n\n## Run\n\nFrom the project (or pass `--project`):\n\n```bash\nghostless learn --before before.md --after after.md --section notes\nghostless build\n```\n\nFor a resumable edit session started with `ghostless start draft.md`, finalize the session instead of passing `--before` and `--after`:\n\n```bash\nghostless finish [final.md] --session <id>\nghostless build\n```\n\n`learn` (or `finish`) writes `gold/<date-slug>/` with `before.md`, `after.md`, and `meta.json`, and updates `edits-summary`. `build` folds the final into the guide at its tier (gold or edited).\n\nTell the user the slug and the main shifts (words, edit rate, moved text, sentence length, contractions). Do not paste their whole piece into a chat log they didn't ask for, and do not upload the gold files anywhere.\n\n## A judgment the counts cannot see\n\nIf the writer names one yes/no from this edit — the opener states the problem, a term is explained, a label was not copied — save their sentence. Do not invent one, and do not turn a sentence-length or ban-list note into a check. Quote the span the edit added or cut:\n\n```bash\nghostless learn --before before.md --after after.md --section notes \\\n  --check \"The opener does not copy \\\"Level 9:\\\".\"\n```\n\nThe check is inactive until they confirm it. A check they already rejected stays rejected.\n\n```bash\nghostless checks\nghostless checks confirm <id>\nghostless checks reject <id>\n```\n\n## Also: a durable rule\n\nIf the writer confirms a rule that should generalize — a substantive standard or a reader note, not a wording preference — save it instead of letting it live only in this piece:\n\n```bash\nghostless save --style \"Every claim needs a source.\"\nghostless save --audience \"Readers know the domain terms; skip definitions.\"\n```\n\nThen `ghostless build`. Wording and tone are already measured, and recurring cut/add words belong to `ghostless rules`, not `STYLE.md`.\n\nTo review recurring edit hypotheses mined from finished edits, run `ghostless rules` and let the writer decide explicitly:\n\n```bash\nghostless rules\nghostless rules confirm cut:delve --section notes\nghostless rules reject add:honestly\nghostless rules retire cut:very\n```\n\nThen run `ghostless build` so confirmed rules take effect in `voice-guide.md`.\n",
+      "path": "home/.cursor/skills/ghostless-learn/SKILL.md"
+    },
+    {
+      "content": "{\"updateCheck\": true}\n",
+      "path": "home/.ghostless/config.json"
+    },
+    {
+      "content": "{\n  \"entries\": {\n    \"<TMP>/home/.cursor/skills/ghostless-draft\": {\n      \"method\": \"copied\",\n      \"skill\": \"ghostless-draft\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-draft\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-edit\": {\n      \"method\": \"copied\",\n      \"skill\": \"ghostless-edit\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-edit\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-learn\": {\n      \"method\": \"copied\",\n      \"skill\": \"ghostless-learn\",\n      \"suiteRoot\": \"<SUITE>\",\n      \"target\": \"<SUITE>/skills/ghostless-learn\"\n    }\n  },\n  \"version\": 1\n}\n",
+      "path": "home/.ghostless/installed.json"
+    },
+    {
+      "content": "<TIMESTAMP> install-skills suite=<SUITE> installed=3\n",
+      "path": "home/.ghostless/logs/setup.log"
+    },
+    {
+      "content": "<SUITE>\n",
+      "path": "home/.ghostless/suite-root"
+    },
+    {
+      "content": "0.1.0\n",
+      "path": "home/.ghostless/version"
+    }
+  ]
+}

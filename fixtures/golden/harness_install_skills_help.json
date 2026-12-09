@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "install-skills",
+    "--help"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_install_skills_help",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "usage: ghostless install-skills [-h] [--agent AGENT] [--force] [--copy]\n                                [--no-launcher] [-v] [-y]\n\noptions:\n  -h, --help            show this help message and exit\n  --agent, --agents AGENT\n  --force\n  --copy\n  --no-launcher\n  -v, --verbose\n  -y, --yes\n",
+  "written_files": []
+}

@@ -28,7 +28,8 @@ CASES_PATH = Path(__file__).resolve().parent / "cases.json"
 GOLDEN_DIR = ROOT / "fixtures" / "golden"
 SAMPLE_VOICE = ROOT / "fixtures" / "sample-voice"
 
-ISO_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+ISO_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|\+00:00)")
+PYTHON_VERSION_RE = re.compile(r"(?m)^Python: \d+\.\d+\.\d+$")
 # Oracle normalisations for CPython stdlib argparse formatting drift across 3.11-3.13:
 # 1. Choice quoting in invalid-choice errors changed between quoted repr ('init', ...)
 #    and unquoted str (init, ...) across 3.12/3.13 patch releases (gh-120378 / gh-125355).
@@ -37,6 +38,10 @@ ARGPARSE_CHOICES_RE = re.compile(r"(invalid choice: [^\n]+? \(choose from )([^)\
 # 2. Python 3.13 keeps subparser `{choices} ...` together on one usage line (gh-75949),
 #    whereas 3.11-3.12 wrapped `...` onto a continuation line. Normalise to the 3.13 form.
 ARGPARSE_USAGE_ELLIPSIS_RE = re.compile(r"(\{[^}\n]+\})\n[ ]+\.\.\.(?=\n)")
+# 3. Python 3.13 prints the metavar once for aliased value options (`--agent, --agents AGENT`,
+#    gh-53520), whereas 3.11-3.12 repeated it per flag (`--agent AGENT, --agents AGENT`).
+#    Normalise to the 3.13 form.
+ARGPARSE_OPTION_METAVAR_RE = re.compile(r"(?m)^([ ]+)(--?[A-Za-z0-9-]+) ([A-Z0-9_]+), (--?[A-Za-z0-9-]+) \3(?=$|  )")
 MAX_INLINE_BYTES = 65536
 
 
@@ -63,6 +68,7 @@ def _normalize_argparse(text: str) -> str:
     out = ARGPARSE_CHOICES_RE.sub(_normalize_argparse_choices, text)
     if "usage: " in out:
         out = ARGPARSE_USAGE_ELLIPSIS_RE.sub(r"\1 ...", out)
+        out = ARGPARSE_OPTION_METAVAR_RE.sub(r"\1\2, \4 \3", out)
     return out
 
 
@@ -75,6 +81,7 @@ def _normalize(text: str, *, tmp_paths: list[str], suite_root: str, today: str) 
     if suite_root:
         out = out.replace(suite_root, "<SUITE>")
     out = ISO_TIMESTAMP_RE.sub("<TIMESTAMP>", out)
+    out = PYTHON_VERSION_RE.sub("Python: <PYTHON>", out)
     if today:
         out = out.replace(today, "<TODAY>")
     return out
@@ -98,12 +105,19 @@ def _base_env(home_dir: Path) -> dict[str, str]:
         "GHOSTLESS_PROJECT",
         "GHOSTLESS_SUITE",
         "GHOSTLESS_LAUNCHER",
+        "GHOSTLESS_STABLE_LAUNCHER",
         "GHOSTLESS_EDITOR",
+        "GHOSTLESS_SKILLS_DIR",
+        "GHOSTLESS_PYTHON",
         "GHOSTLESS_UPDATE_CHECK",
         "GHOSTLESS_JUST_UPDATED",
         "GHOSTLESS_UPDATE_INTERVAL_SECONDS",
         "GHOSTLESS_STUB_OUT",
         "GHOSTLESS_STUB_EXIT",
+        "GHOSTLESS_STUB_GIT_DIFF",
+        "GHOSTLESS_STUB_GIT_CACHED",
+        "GHOSTLESS_STUB_GIT_PULL",
+        "NPM_CONFIG_PREFIX",
         "FORCE_COLOR",
     ):
         env.pop(key, None)
@@ -134,6 +148,49 @@ def _write_editor_stub(tmp_dir: Path) -> None:
     stub.chmod(0o755)
 
 
+def _write_python_stub(tmp_dir: Path) -> None:
+    bin_dir = tmp_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / "python3"
+    stub.write_text(
+        '#!/bin/sh\necho "Python 3.12.0"\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub.chmod(0o755)
+
+
+def _write_git_stub(tmp_dir: Path) -> None:
+    bin_dir = tmp_dir / "bin"
+    bin_dir.mkdir(parents=True, exist_ok=True)
+    stub = bin_dir / "git"
+    stub.write_text(
+        "#!/bin/sh\n"
+        'case "$*" in\n'
+        '  *"diff --cached --quiet"*) exit "${GHOSTLESS_STUB_GIT_CACHED:-0}" ;;\n'
+        '  *"diff --quiet"*) exit "${GHOSTLESS_STUB_GIT_DIFF:-0}" ;;\n'
+        '  *"pull --ff-only"*) exit "${GHOSTLESS_STUB_GIT_PULL:-0}" ;;\n'
+        "  *) exit 0 ;;\n"
+        "esac\n",
+        encoding="utf-8",
+        newline="\n",
+    )
+    stub.chmod(0o755)
+
+
+def _write_temp_suite(suite_dir: Path, *, git_dir: bool) -> None:
+    (suite_dir / "bin").mkdir(parents=True, exist_ok=True)
+    (suite_dir / "package.json").write_text(
+        '{"name": "ghostless", "version": "0.1.0"}\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    (suite_dir / "bin" / "ghostless").write_text("#!/bin/sh\n", encoding="utf-8", newline="\n")
+    shutil.copytree(ROOT / "skills", suite_dir / "skills")
+    if git_dir:
+        (suite_dir / ".git").mkdir(parents=True, exist_ok=True)
+
+
 def _run_python_cli(
     argv: list[str],
     *,
@@ -141,11 +198,20 @@ def _run_python_cli(
     env: dict[str, str],
     stdin_text: str | None = None,
 ) -> subprocess.CompletedProcess[bytes]:
+    if stdin_text is not None:
+        return subprocess.run(
+            [sys.executable, "-m", "ghostless", *argv],
+            cwd=cwd,
+            env=env,
+            input=stdin_text.encode("utf-8"),
+            capture_output=True,
+            check=False,
+        )
     return subprocess.run(
         [sys.executable, "-m", "ghostless", *argv],
         cwd=cwd,
         env=env,
-        input=stdin_text.encode("utf-8") if stdin_text is not None else None,
+        stdin=subprocess.DEVNULL,
         capture_output=True,
         check=False,
     )
@@ -234,6 +300,46 @@ def _capture_case(case: dict[str, object]) -> dict[str, object]:
             if prep.returncode != 0:
                 raise RuntimeError(f"setup start failed for {name}: {prep.stderr.decode('utf-8', 'replace')}")
             _write_editor_stub(tmp_dir)
+        elif setup == "empty_with_python_stub":
+            empty_dir.mkdir(parents=True, exist_ok=True)
+            _write_python_stub(tmp_dir)
+            cwd = empty_dir
+        elif setup == "sample_with_installed_skills":
+            shutil.copytree(SAMPLE_VOICE, project_dir)
+            cwd = project_dir
+            _write_python_stub(tmp_dir)
+            _write_editor_stub(tmp_dir)
+            prep_env = env.copy()
+            prep_env["PATH"] = ""
+            prep = _run_python_cli(
+                ["install-skills", "--agent", "claude-code"],
+                cwd=project_dir,
+                env=prep_env,
+            )
+            if prep.returncode != 0:
+                raise RuntimeError(
+                    f"setup install-skills failed for {name}: {prep.stderr.decode('utf-8', 'replace')}"
+                )
+        elif setup == "home_with_installed_skills":
+            empty_dir.mkdir(parents=True, exist_ok=True)
+            cwd = empty_dir
+            prep_env = env.copy()
+            prep_env["PATH"] = ""
+            prep = _run_python_cli(
+                ["install-skills", "--agent", "cursor", "--copy"],
+                cwd=empty_dir,
+                env=prep_env,
+            )
+            if prep.returncode != 0:
+                raise RuntimeError(
+                    f"setup install-skills failed for {name}: {prep.stderr.decode('utf-8', 'replace')}"
+                )
+        elif setup == "temp_git_checkout":
+            empty_dir.mkdir(parents=True, exist_ok=True)
+            _write_temp_suite(tmp_dir / "checkout", git_dir=True)
+            _write_temp_suite(tmp_dir / "plain-suite", git_dir=False)
+            _write_git_stub(tmp_dir)
+            cwd = empty_dir
         else:
             raise ValueError(f"Unknown setup {setup!r} in case {name!r}")
 

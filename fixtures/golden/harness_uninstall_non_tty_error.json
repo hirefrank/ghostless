@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "uninstall",
+    "--agent",
+    "cursor"
+  ],
+  "env": {
+    "PATH": ""
+  },
+  "exit_code": 2,
+  "files": {},
+  "name": "harness_uninstall_non_tty_error",
+  "setup": "empty",
+  "stderr": "ghostless: Non-interactive reset requires --yes.\n",
+  "stdin": null,
+  "stdout": "Remove ghostless skill links/copies from: cursor\nAlso remove installer data: <TMP>/home/.ghostless\n",
+  "written_files": []
+}

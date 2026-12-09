@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "install-skills",
+    "--unknown-flag"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "harness_install_skills_bad_flag",
+  "setup": "empty",
+  "stderr": "usage: ghostless install-skills [-h] [--agent AGENT] [--force] [--copy]\n                                [--no-launcher] [-v] [-y]\nghostless install-skills: error: unrecognized arguments: --unknown-flag\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

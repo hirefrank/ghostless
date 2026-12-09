@@ -107,7 +107,9 @@ fn wrap_usage_parts(parts: &[String], indent: &str, prefix: Option<&str>) -> Vec
 fn visible_groups(cmd: &Command) -> Vec<&ArgGroup> {
     cmd.get_groups()
         .filter(|g| {
-            !g.get_id().as_str().eq_ignore_ascii_case(cmd.get_name()) && g.get_args().count() > 1
+            !(*g).clone().is_multiple()
+                && !g.get_id().as_str().eq_ignore_ascii_case(cmd.get_name())
+                && g.get_args().count() > 1
         })
         .collect()
 }
@@ -235,13 +237,12 @@ fn format_option_invocation_for_help(arg: &Arg) -> String {
     if let Some(long) = arg.get_long() {
         flags.push(format!("--{long}"));
     }
+    for alias in arg.get_visible_aliases().unwrap_or_default() {
+        flags.push(format!("--{alias}"));
+    }
     if takes_value(arg) {
         let meta = option_metavar(arg);
-        flags
-            .into_iter()
-            .map(|f| format!("{f} {meta}"))
-            .collect::<Vec<_>>()
-            .join(", ")
+        format!("{} {meta}", flags.join(", "))
     } else {
         flags.join(", ")
     }

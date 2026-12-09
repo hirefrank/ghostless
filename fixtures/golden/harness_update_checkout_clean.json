@@ -1,0 +1,44 @@
+{
+  "argv": [
+    "update",
+    "--agent",
+    "cursor"
+  ],
+  "env": {
+    "GHOSTLESS_SUITE": "{TMP}/checkout",
+    "PATH": "{TMP}/bin"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_update_checkout_clean",
+  "setup": "temp_git_checkout",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Updating local checkout at <TMP>/checkout …\nghostless skills installed: 3; existing paths kept: 0\nghostless → <TMP>/home/.local/bin/ghostless (add <TMP>/home/.local/bin to PATH)\n",
+  "written_files": [
+    {
+      "content": "{\"updateCheck\": true}\n",
+      "path": "home/.ghostless/config.json"
+    },
+    {
+      "content": "{\n  \"entries\": {\n    \"<TMP>/home/.cursor/skills/ghostless-draft\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-draft\",\n      \"suiteRoot\": \"<TMP>/checkout\",\n      \"target\": \"<TMP>/checkout/skills/ghostless-draft\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-edit\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-edit\",\n      \"suiteRoot\": \"<TMP>/checkout\",\n      \"target\": \"<TMP>/checkout/skills/ghostless-edit\"\n    },\n    \"<TMP>/home/.cursor/skills/ghostless-learn\": {\n      \"method\": \"linked\",\n      \"skill\": \"ghostless-learn\",\n      \"suiteRoot\": \"<TMP>/checkout\",\n      \"target\": \"<TMP>/checkout/skills/ghostless-learn\"\n    }\n  },\n  \"version\": 1\n}\n",
+      "path": "home/.ghostless/installed.json"
+    },
+    {
+      "content": "<TIMESTAMP> install-skills suite=<TMP>/checkout installed=3\n",
+      "path": "home/.ghostless/logs/setup.log"
+    },
+    {
+      "content": "<TMP>/checkout\n",
+      "path": "home/.ghostless/suite-root"
+    },
+    {
+      "content": "0.1.0\n",
+      "path": "home/.ghostless/version"
+    },
+    {
+      "content": "#!/bin/sh\n# ghostless launcher — resolves the installed suite recorded by install-skills.\nset -eu\ndata=\"${GHOSTLESS_HOME:-$HOME/.ghostless}\"\nroot=\"\"\nif [ -f \"$data/suite-root\" ]; then\n  root=$(sed -n '1s/^[[:space:]]*//;1s/[[:space:]]*$//;1p' \"$data/suite-root\" 2>/dev/null || true)\nfi\nexport GHOSTLESS_STABLE_LAUNCHER=1\nif [ -n \"$root\" ] && [ -x \"$root/bin/ghostless\" ]; then\n  exec \"$root/bin/ghostless\" \"$@\"\nfi\nif [ -n \"$root\" ] && [ -f \"$root/bin/ghostless.cjs\" ] && command -v node >/dev/null 2>&1; then\n  exec node \"$root/bin/ghostless.cjs\" \"$@\"\nfi\nif [ -n \"$root\" ]; then\n  printf 'ghostless: installed suite is gone: %s\\n' \"$root\" >&2\n  echo \"A Node or toolchain upgrade removes a version-scoped npm install.\" >&2\n  echo \"Reinstall from the checkout: npm i -g . && ghostless install-skills --force\" >&2\n  echo \"Or, once published: npm i -g ghostless@latest && ghostless install-skills --force\" >&2\n  exit 1\nfi\necho \"ghostless: no suite recorded in $data/suite-root\" >&2\necho \"Reinstall: npm i -g . && ghostless install-skills\" >&2\nexit 1\n",
+      "path": "home/.local/bin/ghostless"
+    }
+  ]
+}

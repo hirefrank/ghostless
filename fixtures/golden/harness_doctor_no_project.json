@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "doctor"
+  ],
+  "env": {
+    "GHOSTLESS_EDITOR": "{TMP}/missing-editor",
+    "PATH": "{TMP}/bin"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_doctor_no_project",
+  "setup": "empty_with_python_stub",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Python: <PYTHON>\nSuite: <SUITE>\nData: <TMP>/home/.ghostless\nProject: none (No ghostless project found. Run `ghostless init` in the folder where your writing lives.)\nLauncher: none\neditor: GHOSTLESS_EDITOR does not exist: <TMP>/missing-editor\n",
+  "written_files": []
+}

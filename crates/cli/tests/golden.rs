@@ -122,14 +122,14 @@ fn substitute(template: &str, mapping: &[(&str, &str)]) -> String {
 }
 
 fn replace_iso_timestamps(input: &str) -> String {
-    // Replace YYYY-MM-DDTHH:MM:SSZ with <TIMESTAMP> without extra regex crates.
+    // Replace YYYY-MM-DDTHH:MM:SS[.frac](Z|+00:00) with <TIMESTAMP> without extra regex crates.
     let bytes = input.as_bytes();
     let mut out = String::with_capacity(input.len());
     let mut i = 0;
     while i < bytes.len() {
-        if i + 20 <= bytes.len() && is_iso_timestamp(&bytes[i..i + 20]) {
+        if let Some(len) = match_iso_timestamp_len(&bytes[i..]) {
             out.push_str("<TIMESTAMP>");
-            i += 20;
+            i += len;
         } else {
             let ch = input[i..].chars().next().unwrap();
             out.push(ch);
@@ -139,9 +139,11 @@ fn replace_iso_timestamps(input: &str) -> String {
     out
 }
 
-fn is_iso_timestamp(s: &[u8]) -> bool {
-    s.len() == 20
-        && s[0..4].iter().all(u8::is_ascii_digit)
+fn match_iso_timestamp_len(s: &[u8]) -> Option<usize> {
+    if s.len() < 20 {
+        return None;
+    }
+    let date_time_ok = s[0..4].iter().all(u8::is_ascii_digit)
         && s[4] == b'-'
         && s[5..7].iter().all(u8::is_ascii_digit)
         && s[7] == b'-'
@@ -151,8 +153,67 @@ fn is_iso_timestamp(s: &[u8]) -> bool {
         && s[13] == b':'
         && s[14..16].iter().all(u8::is_ascii_digit)
         && s[16] == b':'
-        && s[17..19].iter().all(u8::is_ascii_digit)
-        && s[19] == b'Z'
+        && s[17..19].iter().all(u8::is_ascii_digit);
+    if !date_time_ok {
+        return None;
+    }
+    let mut pos = 19;
+    if pos < s.len() && s[pos] == b'.' {
+        let start = pos + 1;
+        let mut end = start;
+        while end < s.len() && s[end].is_ascii_digit() {
+            end += 1;
+        }
+        if end == start {
+            return None;
+        }
+        pos = end;
+    }
+    if pos < s.len() && s[pos] == b'Z' {
+        Some(pos + 1)
+    } else if pos + 6 <= s.len() && &s[pos..pos + 6] == b"+00:00" {
+        Some(pos + 6)
+    } else {
+        None
+    }
+}
+
+fn is_python_version_line(line: &str) -> bool {
+    let Some(ver) = line.strip_prefix("Python: ") else {
+        return false;
+    };
+    let mut parts = ver.split('.');
+    match (parts.next(), parts.next(), parts.next(), parts.next()) {
+        (Some(a), Some(b), Some(c), None) => {
+            !a.is_empty()
+                && a.bytes().all(|x| x.is_ascii_digit())
+                && !b.is_empty()
+                && b.bytes().all(|x| x.is_ascii_digit())
+                && !c.is_empty()
+                && c.bytes().all(|x| x.is_ascii_digit())
+        }
+        _ => false,
+    }
+}
+
+fn replace_python_version(input: &str) -> String {
+    if !input.contains("Python: ") {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    for chunk in input.split_inclusive('\n') {
+        let (line, nl) = match chunk.strip_suffix('\n') {
+            Some(stripped) => (stripped, "\n"),
+            None => (chunk, ""),
+        };
+        if is_python_version_line(line) {
+            out.push_str("Python: <PYTHON>");
+        } else {
+            out.push_str(line);
+        }
+        out.push_str(nl);
+    }
+    out
 }
 
 fn normalize(text: &str, tmp_paths: &[String], suite_root: &str, today: &str) -> String {
@@ -169,6 +230,7 @@ fn normalize(text: &str, tmp_paths: &[String], suite_root: &str, today: &str) ->
         out = out.replace(suite_root, "<SUITE>");
     }
     out = replace_iso_timestamps(&out);
+    out = replace_python_version(&out);
     if !today.is_empty() {
         out = out.replace(today, "<TODAY>");
     }
@@ -207,6 +269,54 @@ fn write_editor_stub(tmp_dir: &Path) {
     }
 }
 
+fn write_python_stub(tmp_dir: &Path) {
+    let bin_dir = tmp_dir.join("bin");
+    fs::create_dir_all(&bin_dir).expect("create stub bin dir");
+    let stub = bin_dir.join("python3");
+    fs::write(&stub, "#!/bin/sh\necho \"Python 3.12.0\"\n").expect("write python3 stub");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod python3 stub");
+    }
+}
+
+fn write_git_stub(tmp_dir: &Path) {
+    let bin_dir = tmp_dir.join("bin");
+    fs::create_dir_all(&bin_dir).expect("create stub bin dir");
+    let stub = bin_dir.join("git");
+    fs::write(
+        &stub,
+        "#!/bin/sh\n\
+         case \"$*\" in\n\
+         \x20 *\"diff --cached --quiet\"*) exit \"${GHOSTLESS_STUB_GIT_CACHED:-0}\" ;;\n\
+         \x20 *\"diff --quiet\"*) exit \"${GHOSTLESS_STUB_GIT_DIFF:-0}\" ;;\n\
+         \x20 *\"pull --ff-only\"*) exit \"${GHOSTLESS_STUB_GIT_PULL:-0}\" ;;\n\
+         \x20 *) exit 0 ;;\n\
+         esac\n",
+    )
+    .expect("write git stub");
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(&stub, fs::Permissions::from_mode(0o755)).expect("chmod git stub");
+    }
+}
+
+fn write_temp_suite(root: &Path, suite_dir: &Path, git_dir: bool) {
+    fs::create_dir_all(suite_dir.join("bin")).expect("create temp suite bin");
+    fs::write(
+        suite_dir.join("package.json"),
+        "{\"name\": \"ghostless\", \"version\": \"0.1.0\"}\n",
+    )
+    .expect("write temp package.json");
+    fs::write(suite_dir.join("bin/ghostless"), "#!/bin/sh\n").expect("write temp bin/ghostless");
+    copy_dir_recursive(&root.join("skills"), &suite_dir.join("skills"));
+    if git_dir {
+        fs::create_dir_all(suite_dir.join(".git")).expect("create temp .git");
+    }
+}
+
 fn run_bin(
     bin: &str,
     argv: &[String],
@@ -221,12 +331,19 @@ fn run_bin(
         .env_remove("GHOSTLESS_PROJECT")
         .env_remove("GHOSTLESS_SUITE")
         .env_remove("GHOSTLESS_LAUNCHER")
+        .env_remove("GHOSTLESS_STABLE_LAUNCHER")
         .env_remove("GHOSTLESS_EDITOR")
+        .env_remove("GHOSTLESS_SKILLS_DIR")
+        .env_remove("GHOSTLESS_PYTHON")
         .env_remove("GHOSTLESS_UPDATE_CHECK")
         .env_remove("GHOSTLESS_JUST_UPDATED")
         .env_remove("GHOSTLESS_UPDATE_INTERVAL_SECONDS")
         .env_remove("GHOSTLESS_STUB_OUT")
         .env_remove("GHOSTLESS_STUB_EXIT")
+        .env_remove("GHOSTLESS_STUB_GIT_DIFF")
+        .env_remove("GHOSTLESS_STUB_GIT_CACHED")
+        .env_remove("GHOSTLESS_STUB_GIT_PULL")
+        .env_remove("NPM_CONFIG_PREFIX")
         .env("GHOSTLESS_NO_UPDATE", "1")
         .env("PYTHONUTF8", "1")
         .env("HOME", home_dir)
@@ -393,6 +510,71 @@ fn verify_case(case: &GoldenCase, root: &Path, bin: &str) {
             );
             write_editor_stub(&tmp_dir);
             project_dir.clone()
+        }
+        "empty_with_python_stub" => {
+            fs::create_dir_all(&empty_dir).expect("create empty dir");
+            write_python_stub(&tmp_dir);
+            empty_dir.clone()
+        }
+        "sample_with_installed_skills" => {
+            copy_dir_recursive(&sample_voice, &project_dir);
+            write_python_stub(&tmp_dir);
+            write_editor_stub(&tmp_dir);
+            let mut prep_env = BTreeMap::new();
+            prep_env.insert("PATH".to_string(), String::new());
+            let prep = run_bin(
+                bin,
+                &[
+                    "install-skills".to_string(),
+                    "--agent".to_string(),
+                    "claude-code".to_string(),
+                ],
+                &project_dir,
+                &home_dir,
+                &prep_env,
+                None,
+            );
+            assert_eq!(
+                prep.status.code(),
+                Some(0),
+                "setup install-skills failed for {}: {}",
+                case.name,
+                String::from_utf8_lossy(&prep.stderr)
+            );
+            project_dir.clone()
+        }
+        "home_with_installed_skills" => {
+            fs::create_dir_all(&empty_dir).expect("create empty dir");
+            let mut prep_env = BTreeMap::new();
+            prep_env.insert("PATH".to_string(), String::new());
+            let prep = run_bin(
+                bin,
+                &[
+                    "install-skills".to_string(),
+                    "--agent".to_string(),
+                    "cursor".to_string(),
+                    "--copy".to_string(),
+                ],
+                &empty_dir,
+                &home_dir,
+                &prep_env,
+                None,
+            );
+            assert_eq!(
+                prep.status.code(),
+                Some(0),
+                "setup install-skills failed for {}: {}",
+                case.name,
+                String::from_utf8_lossy(&prep.stderr)
+            );
+            empty_dir.clone()
+        }
+        "temp_git_checkout" => {
+            fs::create_dir_all(&empty_dir).expect("create empty dir");
+            write_temp_suite(root, &tmp_dir.join("checkout"), true);
+            write_temp_suite(root, &tmp_dir.join("plain-suite"), false);
+            write_git_stub(&tmp_dir);
+            empty_dir.clone()
         }
         other => panic!("Unknown setup '{other}' in golden case '{}'", case.name),
     };

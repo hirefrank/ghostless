@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "update"
+  ],
+  "env": {
+    "GHOSTLESS_SUITE": "{TMP}/plain-suite",
+    "PATH": ""
+  },
+  "exit_code": 1,
+  "files": {},
+  "name": "harness_update_non_npm_error",
+  "setup": "temp_git_checkout",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "This CLI was not launched from npm. Upgrade it with its package manager, then run `ghostless install-skills --force`.\n",
+  "written_files": []
+}
