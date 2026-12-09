@@ -7,7 +7,7 @@
   "files": {},
   "name": "error_unknown_command",
   "setup": "empty",
-  "stderr": "usage: ghostless [-h] [-V]\n                 {init,migrate,build,judge,learn,promote,start,edit,finish,sessions,snapshot,save,export,rules,checks,eval,bridge,locate,use,which}\n                 ...\nghostless: error: argument command: invalid choice: 'not-a-command' (choose from 'init', 'migrate', 'build', 'judge', 'learn', 'promote', 'start', 'edit', 'finish', 'sessions', 'snapshot', 'save', 'export', 'rules', 'checks', 'eval', 'bridge', 'locate', 'use', 'which')\n",
+  "stderr": "usage: ghostless [-h] [-V]\n                 {init,migrate,build,judge,learn,promote,start,edit,finish,sessions,snapshot,save,export,rules,checks,eval,bridge,locate,use,which} ...\nghostless: error: argument command: invalid choice: 'not-a-command' (choose from init, migrate, build, judge, learn, promote, start, edit, finish, sessions, snapshot, save, export, rules, checks, eval, bridge, locate, use, which)\n",
   "stdin": null,
   "stdout": "",
   "written_files": []

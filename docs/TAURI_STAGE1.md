@@ -35,7 +35,7 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 
 - **Total committed cases (`fixtures/golden/*.json`):** 76
 - **Ported and passing byte-for-byte (`crates/cli/tests/ported.txt`):** 70 (all M1 + M2 + bridge/session/learn/promote/rules/checks cases)
-- **Skipped (explicitly tracked):** 6 (`eval_json` deferred to M3 + 5 parser/syntax-message cases documented under Known parity gaps)
+- **Skipped (explicitly tracked):** 6 (`eval_json` deferred to M3; `help`, `error_unknown_command`, `error_missing_judge_arg`, `error_save_missing_flag`, `bridge_malformed_json` documented under Known parity gaps)
 
 ## Decisions
 
@@ -49,6 +49,7 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 | Core boundary enforcement | Workspace split + `crates/cli/tests/boundary.rs` | Enforces zero `tauri*`/`clap*` dependencies in `ghostless-core` automatically. |
 | Python JSON & Unicode parity | Custom `PythonJsonFormatter`, `StrictFloatSerializer`, `PyNumber`, `icu_casemap`, `fancy-regex`, `difflib::SequenceMatcher` | Matches CPython `int` vs `float` (`0` vs `0.0`), float formatting (`1e+20`, `-0.0`), `allow_nan=False`, half-to-even rounding, Unicode `\w`/casefold, and token alignment ties verbatim. |
 | Golden skip tracking | Explicit `crates/cli/tests/ported.txt` allowlist + deterministic `sample_stale` fixture setup | Prevents silent skips and mtime-granularity flakes; runner prints `golden: N passed, M skipped` and fails on stale names. |
+| Oracle `argparse` normalisation | Normalise choice-list quoting `(choose from ...)` to unquoted form, collapse subparser `{choices}\n ...` usage ellipsis to `{choices} ...`, and pin `COLUMNS=80` / `NO_COLOR=1` in `scripts/golden/capture.py` | Keeps committed goldens deterministic across Python 3.11, 3.12, and 3.13 patch releases (`gh-120378`, `gh-125355`, `gh-75949`) and terminal environments; Rust targets the normalised modern form. |
 
 ## Known parity gaps
 
@@ -57,8 +58,7 @@ Living tracker for Step 1 (`lib/ghostless/` -> `ghostless-core` + `crates/cli`) 
 3. **Malformed JSON syntax error string (`bridge_malformed_json`):** `serde_json` parse error wording differs from Python `json.JSONDecodeError`, while the NDJSON error envelope (`{"id":null,"ok":false,"error":"..."}`) and all protocol-level error strings (`bridge_protocol_errors`) match byte-for-byte.
 4. **Unported M3 modules (4 full + 3 partial):** `eval` (`eval_json` golden), `checks::grade_confirmed`, `harness` (maintenance commands `install-skills`/`setup`/`update`/`doctor`/`agents`/`routing`/`reset`/`uninstall`), `updatecheck`, and GUI launch commands (`edit`, `sessions --open`) remain for M3 / Step 2.
 
-## Next milestone (M3)
+## Next milestones (M3 -> 1c)
 
-- Port `eval` (with MT19937 seeded sampling and leave-one-out CV), `checks::grade_confirmed`, `harness` (embedded skill management), and `updatecheck`.
-- Wire `eval` and maintenance CLI commands into `crates/cli`.
-- Move `eval_json` and new M3 golden cases into `crates/cli/tests/ported.txt` and verify unmodified Rune editor compatibility against the Rust `ghostless bridge`.
+- **M3 (remaining Stage 1b engine parity):** Port `eval` (with MT19937 seeded sampling and leave-one-out CV), `checks::grade_confirmed`, `harness` (embedded skill management), and `updatecheck`; wire `eval` and maintenance CLI commands into `crates/cli`; move `eval_json` and new M3 golden cases into `crates/cli/tests/ported.txt`.
+- **1c (Rust CLI cutover):** Run unmodified Rune editor `tests/smoke_editor.py` against the Rust `ghostless bridge`, ship embedded skills, and switch launchers from Python to the Rust binary.

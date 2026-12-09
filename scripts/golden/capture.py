@@ -29,6 +29,14 @@ GOLDEN_DIR = ROOT / "fixtures" / "golden"
 SAMPLE_VOICE = ROOT / "fixtures" / "sample-voice"
 
 ISO_TIMESTAMP_RE = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+# Oracle normalisations for CPython stdlib argparse formatting drift across 3.11-3.13:
+# 1. Choice quoting in invalid-choice errors changed between quoted repr ('init', ...)
+#    and unquoted str (init, ...) across 3.12/3.13 patch releases (gh-120378 / gh-125355).
+#    Normalise to the modern unquoted form.
+ARGPARSE_CHOICES_RE = re.compile(r"(invalid choice: [^\n]+? \(choose from )([^)\n]+)(\))")
+# 2. Python 3.13 keeps subparser `{choices} ...` together on one usage line (gh-75949),
+#    whereas 3.11-3.12 wrapped `...` onto a continuation line. Normalise to the 3.13 form.
+ARGPARSE_USAGE_ELLIPSIS_RE = re.compile(r"(\{[^}\n]+\})\n[ ]+\.\.\.(?=\n)")
 MAX_INLINE_BYTES = 65536
 
 
@@ -41,6 +49,21 @@ def _substitute(template: str, mapping: dict[str, str]) -> str:
     for key, value in mapping.items():
         result = result.replace(key, value)
     return result
+
+
+def _normalize_argparse_choices(match: re.Match[str]) -> str:
+    prefix, raw_choices, suffix = match.groups()
+    items = [item.strip() for item in raw_choices.split(",")]
+    unquoted = [item[1:-1] if len(item) >= 2 and item[0] == "'" and item[-1] == "'" else item for item in items]
+    return f"{prefix}{', '.join(unquoted)}{suffix}"
+
+
+def _normalize_argparse(text: str) -> str:
+    """Normalise Python-version-sensitive argparse help/error output to the modern form."""
+    out = ARGPARSE_CHOICES_RE.sub(_normalize_argparse_choices, text)
+    if "usage: " in out:
+        out = ARGPARSE_USAGE_ELLIPSIS_RE.sub(r"\1 ...", out)
+    return out
 
 
 def _normalize(text: str, *, tmp_paths: list[str], suite_root: str, today: str) -> str:
@@ -71,8 +94,16 @@ def _snapshot_tree(root: Path) -> dict[str, bytes]:
 
 def _base_env(home_dir: Path) -> dict[str, str]:
     env = os.environ.copy()
-    for key in ("GHOSTLESS_PROJECT", "GHOSTLESS_SUITE", "GHOSTLESS_LAUNCHER", "GHOSTLESS_EDITOR"):
+    for key in (
+        "GHOSTLESS_PROJECT",
+        "GHOSTLESS_SUITE",
+        "GHOSTLESS_LAUNCHER",
+        "GHOSTLESS_EDITOR",
+        "FORCE_COLOR",
+    ):
         env.pop(key, None)
+    env["COLUMNS"] = "80"
+    env["NO_COLOR"] = "1"
     env["GHOSTLESS_NO_UPDATE"] = "1"
     env["PYTHONUTF8"] = "1"
     env["PYTHONPATH"] = str(ROOT / "lib")
@@ -238,9 +269,9 @@ def _capture_case(case: dict[str, object]) -> dict[str, object]:
             "files": {str(k): str(v) for k, v in sorted(raw_files.items())},
             "name": name,
             "setup": setup,
-            "stderr": norm(completed.stderr.decode("utf-8", errors="replace")),
+            "stderr": _normalize_argparse(norm(completed.stderr.decode("utf-8", errors="replace"))),
             "stdin": raw_stdin,
-            "stdout": norm(completed.stdout.decode("utf-8", errors="replace")),
+            "stdout": _normalize_argparse(norm(completed.stdout.decode("utf-8", errors="replace"))),
             "written_files": written_files,
         }
 
