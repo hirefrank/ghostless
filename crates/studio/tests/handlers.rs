@@ -10,9 +10,10 @@ use ghostless_studio::{
     ChecksDecideRequest, FileKind, NEEDS_BUILD_ERROR, PromoteRequest, RulesDecideRequest,
     SaveFileRequest, SaveNoteRequest, SessionFinishRequest, SessionSnapshotRequest,
     SessionStartRequest, StatsCache, StudioError, StudioJudgeResponse, StudioService,
-    WorkspaceTreeNode, build_voice_with_cache, checks_decide, checks_list, judge_text_with_cache,
-    open_file, ping, promote, resolve_project, rules_decide, rules_list, save_file, save_note,
-    scan_workspace, session_finish, session_snapshot, session_start, sessions_list,
+    WorkspaceTreeNode, apply_revert_hunk, build_voice_with_cache, checks_decide, checks_list,
+    compute_diff_hunks, judge_text_with_cache, open_file, ping, promote, resolve_project,
+    rules_decide, rules_list, save_file, save_note, scan_workspace, session_finish,
+    session_snapshot, session_start, sessions_list,
 };
 use std::sync::Arc;
 use tempfile::TempDir;
@@ -1026,4 +1027,46 @@ fn session_finish_promote_save_note_and_receipt_invariants() {
     assert!(matches!(bad_slug, StudioError::Project { .. }));
 
     let _ = ws.dir;
+}
+
+#[test]
+fn diff_hunks_and_revert_hunk_round_trip_json() {
+    let before = "Café — alpha.\n\nMiddle line ✨.\n\nOmega line.\n";
+    let after = "Café — alpha edited.\n\nMiddle line 🌟 updated.\n\nOmega edited.\n";
+
+    let diff = compute_diff_hunks(before, after);
+    assert_eq!(diff.hunks.len(), 3);
+    assert_eq!(diff.before_words, 6);
+    assert_eq!(diff.after_words, 8);
+    assert_eq!(diff.word_delta, 2);
+
+    // Verify camelCase IPC serialization matches `app/src/ipc.ts`.
+    let diff_json = serde_json::to_value(&diff).unwrap();
+    assert_eq!(diff_json["beforeWords"], 6);
+    assert_eq!(diff_json["afterWords"], 8);
+    assert_eq!(diff_json["wordDelta"], 2);
+    let mid = &diff_json["hunks"][1];
+    assert_eq!(mid["index"], 1);
+    assert!(mid["beforeStartUtf16"].as_u64().is_some());
+    assert!(mid["afterEndUtf16"].as_u64().is_some());
+    assert_eq!(mid["removedPreview"], "Middle line ✨.");
+    assert_eq!(mid["addedPreview"], "Middle line 🌟 updated.");
+
+    // Reverting middle hunk leaves first and third hunks untouched.
+    let reverted = apply_revert_hunk(before, after, 1).unwrap();
+    assert!(reverted.reverted);
+    assert_eq!(
+        reverted.content,
+        "Café — alpha edited.\n\nMiddle line ✨.\n\nOmega edited.\n"
+    );
+    assert_eq!(reverted.hunks.len(), 2);
+
+    let rev_json = serde_json::to_value(&reverted).unwrap();
+    assert_eq!(rev_json["reverted"], true);
+    assert_eq!(rev_json["hunks"].as_array().unwrap().len(), 2);
+
+    // Out-of-bounds hunk index fails with typed invalidInput error.
+    let err = apply_revert_hunk(before, after, 99).unwrap_err();
+    let err_json = serde_json::to_value(&err).unwrap();
+    assert_eq!(err_json["code"], "invalidInput");
 }

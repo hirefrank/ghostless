@@ -334,6 +334,19 @@ describe("Typed IPC client", () => {
     await client.cancelWorkspaceSearch();
     expect(invoker).toHaveBeenLastCalledWith("cancel_workspace_search");
 
+    await client.diffHunks({ before: "Old.\n", after: "New.\n" });
+    expect(invoker).toHaveBeenLastCalledWith("diff_hunks", {
+      before: "Old.\n",
+      after: "New.\n",
+    });
+
+    await client.revertHunk({ before: "Old.\n", after: "New.\n", index: 1 });
+    expect(invoker).toHaveBeenLastCalledWith("revert_hunk", {
+      before: "Old.\n",
+      after: "New.\n",
+      index: 1,
+    });
+
     const received: StudioEvent[] = [];
     const unlisten = await client.onStudioEvent((ev) => received.push(ev));
     expect(subscribe).toHaveBeenCalledWith(STUDIO_EVENTS.event, expect.any(Function));

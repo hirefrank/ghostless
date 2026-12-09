@@ -27,8 +27,22 @@ export type {
 export { createUiDialog } from "./dialog.ts";
 export type { UiDialogHandle, UiDialogOptions } from "./dialog.ts";
 
+export { createUiResizable } from "./resizable.ts";
+export type {
+  UiResizableHandle,
+  UiResizableOptions,
+  UiResizablePanelSpec,
+} from "./resizable.ts";
+
 export { createUiScrollArea } from "./scroll-area.ts";
 export type { UiScrollAreaHandle, UiScrollAreaOptions } from "./scroll-area.ts";
+
+export { createUiSegmentedControl } from "./segmented-control.ts";
+export type {
+  UiSegmentedControlHandle,
+  UiSegmentedControlOption,
+  UiSegmentedControlOptions,
+} from "./segmented-control.ts";
 
 export { createUiTabs } from "./tabs.ts";
 export type { UiTabSpec, UiTabsHandle, UiTabsOptions } from "./tabs.ts";

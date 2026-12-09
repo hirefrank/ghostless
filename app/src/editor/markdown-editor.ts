@@ -1,4 +1,9 @@
-import { defaultKeymap, history, historyKeymap } from "@codemirror/commands";
+import {
+  defaultKeymap,
+  history,
+  historyKeymap,
+  isolateHistory,
+} from "@codemirror/commands";
 import { markdown } from "@codemirror/lang-markdown";
 import { highlightSelectionMatches } from "@codemirror/search";
 import { Compartment, EditorState } from "@codemirror/state";
@@ -45,7 +50,7 @@ export interface MarkdownEditorOptions {
 export interface MarkdownEditorHandle {
   readonly view: EditorView;
   getValue(): string;
-  setValue(doc: string): void;
+  setValue(doc: string, options?: { readonly isolateUndo?: boolean }): void;
   setReadOnly(readOnly: boolean): void;
   setVoiceLens(input: VoiceLensInput): void;
   selectRange(from: number, to: number): boolean;
@@ -132,13 +137,16 @@ export function createMarkdownEditor(
     getValue() {
       return view.state.doc.toString();
     },
-    setValue(doc: string) {
+    setValue(doc: string, setOpts?: { readonly isolateUndo?: boolean }) {
       const current = view.state.doc.toString();
       if (current === doc) {
         return;
       }
       view.dispatch({
         changes: { from: 0, to: current.length, insert: doc },
+        ...(setOpts?.isolateUndo
+          ? { annotations: isolateHistory.of("full") }
+          : {}),
       });
     },
     setReadOnly(readOnly: boolean) {

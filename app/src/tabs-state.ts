@@ -52,6 +52,7 @@ export interface DocumentTab {
   readonly voiceProject: string | null;
   readonly sessionId: string | null;
   readonly beforePath?: string | null;
+  beforeContent?: string | null;
   readonly sessionOrigin?: string | null;
   readonly sessionSection?: string | null;
   sessionFinished: boolean;
@@ -80,6 +81,7 @@ export interface InitialTabInput {
   readonly voiceProject?: string | null;
   readonly sessionId?: string | null;
   readonly beforePath?: string | null;
+  readonly beforeContent?: string | null;
   readonly sessionOrigin?: string | null;
   readonly sessionSection?: string | null;
   readonly sessionFinished?: boolean;
@@ -105,6 +107,7 @@ export interface OpenSessionTabInput {
   readonly sha256: string;
   readonly readOnly: boolean;
   readonly beforePath?: string | null;
+  readonly beforeContent?: string | null;
   readonly sessionOrigin?: string | null;
   readonly sessionSection?: string | null;
   readonly sessionFinished?: boolean;
@@ -224,6 +227,7 @@ export class TabManager {
         voiceProject: input.voiceProject ?? null,
         sessionId: input.sessionId ?? null,
         ...(input.beforePath !== undefined ? { beforePath: input.beforePath } : {}),
+        beforeContent: input.beforeContent ?? null,
         ...(input.sessionOrigin !== undefined ? { sessionOrigin: input.sessionOrigin } : {}),
         ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
         sessionFinished: input.sessionFinished ?? false,
@@ -320,6 +324,7 @@ export class TabManager {
       dirty: false,
       voiceProject: null,
       sessionId: null,
+      beforeContent: null,
       sessionFinished: false,
       mirrorPath: null,
       sessionLocalOnly: false,
@@ -376,6 +381,7 @@ export class TabManager {
       voiceProject: normalizePathKey(input.voiceProject),
       sessionId: input.sessionId,
       ...(input.beforePath !== undefined ? { beforePath: input.beforePath } : {}),
+      beforeContent: input.beforeContent ?? null,
       ...(input.sessionOrigin !== undefined ? { sessionOrigin: input.sessionOrigin } : {}),
       ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
       sessionFinished: input.sessionFinished ?? input.readOnly,
@@ -429,6 +435,16 @@ export class TabManager {
     tab.mirrorPath = null;
     if (tab.sessionId !== null) {
       tab.sessionLocalOnly = true;
+    }
+  }
+
+  /**
+   * Cache or clear the session baseline (`before.md`) text for a tab.
+   */
+  setBeforeContent(tabId: string, beforeContent: string | null): void {
+    const tab = this.getTab(tabId);
+    if (tab) {
+      tab.beforeContent = beforeContent;
     }
   }
 

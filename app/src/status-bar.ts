@@ -10,7 +10,7 @@ export interface StatusBarCallbacks {
 
 export interface StatusBarState {
   readonly activeTab: DocumentTab | null;
-  readonly viewMode: "write" | "preview";
+  readonly viewMode: "write" | "preview" | "compare";
   readonly statusMessage: string;
   readonly cursor: CursorPosition;
   readonly voiceProject: string | null;
@@ -154,15 +154,17 @@ export function createStatusBar(callbacks: StatusBarCallbacks): StatusBarHandle 
       const mode =
         state.viewMode === "preview"
           ? "Preview"
-          : tab.externalConflict
-            ? "Disk conflict — resolve above"
-            : tab.lastSaveError
-              ? `Save failed`
-              : tab.readOnly
-                ? "Read-only"
-                : tab.dirty
-                  ? "Modified"
-                  : "Write";
+          : state.viewMode === "compare"
+            ? "Compare"
+            : tab.externalConflict
+              ? "Disk conflict — resolve above"
+              : tab.lastSaveError
+                ? `Save failed`
+                : tab.readOnly
+                  ? "Read-only"
+                  : tab.dirty
+                    ? "Modified"
+                    : "Write";
       const displayPath = tab.relPath ?? tab.path;
       const suffix = tab.sessionLocalOnly ? " · Session copy" : "";
       docEl.textContent = `${displayPath} · ${mode}${suffix}`;

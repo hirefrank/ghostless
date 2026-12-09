@@ -25,6 +25,8 @@ export const IPC_COMMANDS = {
   resolveExternalConflict: "resolve_external_conflict",
   searchWorkspace: "search_workspace",
   cancelWorkspaceSearch: "cancel_workspace_search",
+  diffHunks: "diff_hunks",
+  revertHunk: "revert_hunk",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -247,6 +249,47 @@ export interface FolderSearchResult {
   readonly matches: readonly FolderSearchMatch[];
   readonly cancelled: boolean;
   readonly truncated: boolean;
+}
+
+export interface DiffHunksParams {
+  readonly before: string;
+  readonly after: string;
+}
+
+export interface RevertHunkParams {
+  readonly before: string;
+  readonly after: string;
+  readonly index: number;
+}
+
+export interface DiffHunkDto {
+  readonly index: number;
+  readonly beforeStartByte: number;
+  readonly beforeEndByte: number;
+  readonly afterStartByte: number;
+  readonly afterEndByte: number;
+  readonly beforeStartUtf16: number;
+  readonly beforeEndUtf16: number;
+  readonly afterStartUtf16: number;
+  readonly afterEndUtf16: number;
+  readonly removedPreview: string;
+  readonly addedPreview: string;
+}
+
+export interface DiffHunksResult {
+  readonly hunks: readonly DiffHunkDto[];
+  readonly beforeWords: number;
+  readonly afterWords: number;
+  readonly wordDelta: number;
+}
+
+export interface RevertHunkResult {
+  readonly reverted: boolean;
+  readonly content: string;
+  readonly hunks: readonly DiffHunkDto[];
+  readonly beforeWords: number;
+  readonly afterWords: number;
+  readonly wordDelta: number;
 }
 
 export interface ConflictResolveResult {
@@ -648,6 +691,8 @@ export interface IpcClient {
   ): Promise<ConflictResolveResult>;
   searchWorkspace(params: FolderSearchParams): Promise<FolderSearchResult>;
   cancelWorkspaceSearch(): Promise<number>;
+  diffHunks(params: DiffHunksParams): Promise<DiffHunksResult>;
+  revertHunk(params: RevertHunkParams): Promise<RevertHunkResult>;
   onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
   onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
@@ -823,6 +868,19 @@ export function createIpcClient(
     },
     cancelWorkspaceSearch() {
       return invoker(IPC_COMMANDS.cancelWorkspaceSearch) as Promise<number>;
+    },
+    diffHunks(params) {
+      return invoker(IPC_COMMANDS.diffHunks, {
+        before: params.before,
+        after: params.after,
+      }) as Promise<DiffHunksResult>;
+    },
+    revertHunk(params) {
+      return invoker(IPC_COMMANDS.revertHunk, {
+        before: params.before,
+        after: params.after,
+        index: params.index,
+      }) as Promise<RevertHunkResult>;
     },
     onStudioEvent(handler) {
       return subscribe(STUDIO_EVENTS.event, (payload) => {

@@ -4,6 +4,11 @@ import {
   type PaletteCommandEntry,
 } from "./command-palette-dialog.ts";
 import {
+  createCompareView,
+  type CompareLayout,
+  type CompareViewHandle,
+} from "./editor/compare-view.ts";
+import {
   findNonProseRanges,
   findPlaceholderRanges,
 } from "./editor/markdown-decor.ts";
@@ -16,6 +21,15 @@ import {
   createMarkdownPreview,
   type MarkdownPreviewHandle,
 } from "./editor/markdown-preview.ts";
+import {
+  basenameOf,
+  buildReferenceChoices,
+  createReferencePane,
+  selectDefaultReferenceSource,
+  type ReferencePaneHandle,
+  type ReferenceRenderMode,
+  type ReferenceSource,
+} from "./editor/reference-pane.ts";
 import { findExcerptRanges, findWordRanges } from "./editor/voice-lens.ts";
 import {
   createExternalConflictDialog,
@@ -34,6 +48,7 @@ import {
   createIpcClient,
   isStudioIpcError,
   type ChecksSummaryResult,
+  type DiffHunksResult,
   type ExternalConflictInfo,
   type FlushReason,
   type FlushReport,
@@ -61,6 +76,7 @@ import {
 import { createStatusBar, type StatusBarHandle } from "./status-bar.ts";
 import {
   isJudgeTarget,
+  normalizePathKey,
   sectionForDocument,
   TabManager,
   type DocumentTab,
@@ -69,12 +85,14 @@ import {
 } from "./tabs-state.ts";
 import {
   createUiButton,
+  createUiResizable,
   createUiScrollArea,
   createUiTabs,
   createUiToastRegion,
   createUiToolbar,
   createUiTree,
   isComposing,
+  type UiResizableHandle,
   type UiTabSpec,
   type UiToastRegionHandle,
   type UiTreeNode,
@@ -84,6 +102,15 @@ import {
   type VoiceInspectorHandle,
 } from "./voice-inspector.ts";
 
+export type {
+  CompareLayout,
+  CompareViewHandle,
+} from "./editor/compare-view.ts";
+export type {
+  ReferencePaneHandle,
+  ReferenceRenderMode,
+  ReferenceSource,
+} from "./editor/reference-pane.ts";
 export type { DocumentTab, InitialTabInput, OpenTabOutcome } from "./tabs-state.ts";
 
 export interface LoadWorkspaceOptions {
@@ -118,12 +145,15 @@ export interface MountAppOptions {
   folderSearchDelayMs?: number;
 }
 
-export type DocumentViewMode = "write" | "preview";
+export type DocumentViewMode = "write" | "preview" | "compare";
 
 export interface MountedApp {
   readonly root: HTMLElement;
   readonly editor: MarkdownEditorHandle;
   readonly preview: MarkdownPreviewHandle;
+  readonly compare: CompareViewHandle;
+  readonly reference: ReferencePaneHandle;
+  readonly split: UiResizableHandle;
   readonly inspector: VoiceInspectorHandle;
   readonly conflictDialog: ExternalConflictDialogHandle;
   readonly rulesChecksDialog: RulesChecksDialogHandle;
@@ -157,6 +187,16 @@ export interface MountedApp {
   bootstrapFromLaunch(): Promise<void>;
   getViewMode(): DocumentViewMode;
   setViewMode(mode: DocumentViewMode): void;
+  openCompare(): Promise<boolean>;
+  getCompareLayout(): CompareLayout;
+  setCompareLayout(layout: CompareLayout): void;
+  revertCompareHunk(index: number): Promise<boolean>;
+  revertCompareToOriginal(): Promise<boolean>;
+  isReferenceOpen(): boolean;
+  toggleReferenceSplit(open?: boolean): Promise<boolean>;
+  setReferenceSource(source: ReferenceSource): Promise<boolean>;
+  getReferenceMode(): ReferenceRenderMode;
+  setReferenceMode(mode: ReferenceRenderMode): void;
   setSidebarVisible(visible: boolean): void;
   isSidebarVisible(): boolean;
   setInspectorVisible(visible: boolean): void;
@@ -442,6 +482,18 @@ export function mountApp(
   const judgeDelayMs = options.judgeDelayMs ?? 1200;
   const folderSearchDelayMs = options.folderSearchDelayMs ?? 200;
   let viewMode: DocumentViewMode = "write";
+  let compareLayout: CompareLayout = "split";
+  let externalCompareDocId: string | null = null;
+  let compareDiffSeq = 0;
+  let compareBusy = false;
+  let applyingCompareRevert = false;
+  let referenceOpen = false;
+  let referenceSource: ReferenceSource | null = null;
+  let referenceMode: ReferenceRenderMode = "preview";
+  let referenceTitle = "";
+  let referenceContent = "";
+  let referenceError: string | null = null;
+  let referenceRequestSeq = 0;
   let statusMessage = "Ready";
   let autosaveEnabled = true;
   let lastCursor: CursorPosition = { line: 1, col: 1, offset: 0 };
@@ -524,6 +576,31 @@ export function mountApp(
         ariaLabel: "Toggle Markdown Preview",
         active: false,
         onClick: () => setViewMode(viewMode === "preview" ? "write" : "preview"),
+      },
+      {
+        kind: "button",
+        id: "toggle-compare",
+        label: "Compare",
+        ariaLabel: "Toggle Compare",
+        active: false,
+        disabled: true,
+        onClick: () => {
+          if (viewMode === "compare") {
+            setViewMode("write");
+          } else {
+            void openCompare();
+          }
+        },
+      },
+      {
+        kind: "button",
+        id: "toggle-reference",
+        label: "Reference",
+        ariaLabel: "Toggle Reference Split",
+        active: false,
+        onClick: () => {
+          void toggleReferenceSplit();
+        },
       },
       {
         kind: "button",
@@ -612,16 +689,28 @@ export function mountApp(
         !tab.sessionFinished,
     );
 
+  const canCompareTab = (tab: DocumentTab | null): boolean =>
+    Boolean(
+      tab &&
+        (tab.beforeContent != null ||
+          (tab.sessionId !== null && tab.voiceProject !== null) ||
+          tab.externalConflict !== null ||
+          tab.previousExternalContent !== null),
+    );
+
   const syncTabsUi = () => {
     const active = tabManager.getActiveTab();
     tabsHandle.setTabs(toUiTabSpecs(tabManager.list()), active?.id ?? null);
     saveBtn.setDisabled(!active || active.readOnly);
     toolbar.setDisabled("rules-checks", voiceProject === null);
     toolbar.setDisabled("finish-session", !canFinishTab(active));
+    toolbar.setDisabled("toggle-compare", !canCompareTab(active));
     syncStatusBar();
   };
 
   let previewHandle: MarkdownPreviewHandle | null = null;
+  let compareHandle: CompareViewHandle | null = null;
+  let referenceHandle: ReferencePaneHandle | null = null;
   let inspectorHandle: VoiceInspectorHandle | null = null;
 
   const syncRulesChecksModal = () => {
@@ -674,12 +763,20 @@ export function mountApp(
     }
     if (viewMode === "preview") {
       previewHandle?.update(active.content);
+    } else if (viewMode === "compare") {
+      if (canCompareTab(active)) {
+        void refreshCompareView();
+      } else {
+        setViewMode("write");
+      }
     }
     lastCursor = editorHandle.getCursor();
     saveBtn.setDisabled(active.readOnly);
     toolbar.setDisabled("rules-checks", voiceProject === null);
     toolbar.setDisabled("finish-session", !canFinishTab(active));
+    toolbar.setDisabled("toggle-compare", !canCompareTab(active));
     syncInspectorAndVoiceLens();
+    syncReferencePaneUi();
   };
 
   const tabsHandle = createUiTabs({
@@ -753,8 +850,38 @@ export function mountApp(
   previewPane.dataset["testid"] = "preview-pane";
   previewPane.hidden = true;
 
-  tabsHandle.element.appendChild(editorPane);
-  tabsHandle.element.appendChild(previewPane);
+  const comparePane = document.createElement("div");
+  comparePane.className = "gl-compare-pane";
+  comparePane.dataset["testid"] = "compare-pane";
+  comparePane.hidden = true;
+
+  const splitHandle = createUiResizable({
+    orientation: "horizontal",
+    className: "gl-document-split",
+    testId: "document-split",
+    handleAriaLabel: "Resize reference split",
+    handleTestId: "reference-resize-handle",
+    secondaryVisible: false,
+    primary: {
+      id: "gl-primary-pane",
+      defaultSize: 58,
+      minSize: 30,
+      className: "gl-primary-pane",
+      testId: "primary-pane",
+    },
+    secondary: {
+      id: "gl-reference-panel",
+      defaultSize: 42,
+      minSize: 25,
+      className: "gl-reference-panel",
+      testId: "reference-panel",
+    },
+  });
+
+  splitHandle.primaryPanel.appendChild(editorPane);
+  splitHandle.primaryPanel.appendChild(previewPane);
+  splitHandle.primaryPanel.appendChild(comparePane);
+  tabsHandle.element.appendChild(splitHandle.element);
   main.appendChild(tabsHandle.element);
 
   const jumpToRange = (from: number, to: number): boolean => {
@@ -1268,6 +1395,8 @@ export function mountApp(
       if (tabManager.updateContent(current.id, nextDoc)) {
         if (viewMode === "preview") {
           previewHandle?.update(nextDoc);
+        } else if (viewMode === "compare" && !applyingCompareRevert) {
+          void refreshCompareView();
         }
         updateDocStatus(current, nextDoc);
         if (wasDirty !== current.dirty) {
@@ -1294,11 +1423,461 @@ export function mountApp(
   });
   previewHandle = preview;
 
+  const isPathUnderDir = (dir: string | null, filePath: string): boolean => {
+    if (!dir) {
+      return false;
+    }
+    const base = normalizePathKey(dir);
+    const target = normalizePathKey(filePath);
+    return target === base || target.startsWith(`${base}/`);
+  };
+
+  interface ResolvedCompareContext {
+    readonly heading: string;
+    readonly before: string;
+    readonly after: string;
+    readonly showRevert: boolean;
+    readonly canRevert: boolean;
+  }
+
+  const getCompareContext = (tab: DocumentTab | null): ResolvedCompareContext | null => {
+    if (!tab) {
+      return null;
+    }
+    const useExternal =
+      externalCompareDocId === tab.id ||
+      (tab.beforeContent == null &&
+        tab.sessionId === null &&
+        (tab.externalConflict !== null || tab.previousExternalContent !== null));
+
+    if (useExternal) {
+      if (tab.externalConflict) {
+        return {
+          heading: "Your edits vs disk",
+          before: tab.externalConflict.localContent,
+          after: tab.externalConflict.diskContent,
+          showRevert: false,
+          canRevert: false,
+        };
+      }
+      if (tab.previousExternalContent !== null) {
+        return {
+          heading: "Previous draft vs disk",
+          before: tab.previousExternalContent,
+          after: tab.content,
+          showRevert: false,
+          canRevert: false,
+        };
+      }
+    }
+
+    if (tab.beforeContent != null) {
+      return {
+        heading: "Baseline vs draft",
+        before: tab.beforeContent,
+        after: tab.content,
+        showRevert: true,
+        canRevert: !tab.readOnly && !tab.sessionFinished,
+      };
+    }
+
+    return null;
+  };
+
+  const ensureSessionBaseline = async (tab: DocumentTab): Promise<string | null> => {
+    if (tab.beforeContent != null) {
+      return tab.beforeContent;
+    }
+    if (tab.sessionId === null || tab.voiceProject === null) {
+      return null;
+    }
+    const beforePath =
+      tab.beforePath ?? tab.path.replace(/\/after\.md$/, "/before.md");
+    try {
+      const opened = await client.openFile({
+        path: beforePath,
+        voiceProject: tab.voiceProject,
+      });
+      if (destroyed) {
+        return null;
+      }
+      tabManager.setBeforeContent(tab.id, opened.content);
+      return opened.content;
+    } catch {
+      return null;
+    }
+  };
+
+  const refreshCompareView = async (
+    precomputed?: DiffHunksResult | null,
+  ): Promise<boolean> => {
+    if (destroyed || !compareHandle) {
+      return false;
+    }
+    const active = tabManager.getActiveTab();
+    if (!active) {
+      return false;
+    }
+    if (
+      active.beforeContent == null &&
+      active.sessionId !== null &&
+      active.voiceProject !== null &&
+      externalCompareDocId !== active.id
+    ) {
+      await ensureSessionBaseline(active);
+      if (destroyed || tabManager.getActiveTabId() !== active.id) {
+        return false;
+      }
+    }
+    const ctx = getCompareContext(active);
+    if (!ctx) {
+      return false;
+    }
+
+    if (precomputed) {
+      compareHandle.update({
+        heading: ctx.heading,
+        before: ctx.before,
+        after: ctx.after,
+        showRevert: ctx.showRevert,
+        canRevert: ctx.canRevert,
+        diff: precomputed,
+        busy: compareBusy,
+      });
+      return true;
+    }
+
+    const seq = ++compareDiffSeq;
+    const expectedDocId = active.id;
+    const expectedGen = active.generation;
+
+    compareHandle.update({
+      heading: ctx.heading,
+      before: ctx.before,
+      after: ctx.after,
+      showRevert: ctx.showRevert,
+      canRevert: ctx.canRevert,
+      diff: null,
+      busy: compareBusy,
+    });
+
+    try {
+      const diff = await client.diffHunks({
+        before: ctx.before,
+        after: ctx.after,
+      });
+      if (destroyed || seq !== compareDiffSeq) {
+        return false;
+      }
+      const liveTab = tabManager.getActiveTab();
+      if (!liveTab || liveTab.id !== expectedDocId || liveTab.generation !== expectedGen) {
+        return false;
+      }
+      const liveCtx = getCompareContext(liveTab);
+      if (!liveCtx) {
+        return false;
+      }
+      compareHandle.update({
+        heading: liveCtx.heading,
+        before: liveCtx.before,
+        after: liveCtx.after,
+        showRevert: liveCtx.showRevert,
+        canRevert: liveCtx.canRevert,
+        diff,
+        busy: compareBusy,
+      });
+      return true;
+    } catch (error) {
+      if (!destroyed && seq === compareDiffSeq) {
+        setStatus(formatIpcError(error, active.title));
+      }
+      return false;
+    }
+  };
+
+  const revertCompareHunk = async (index: number): Promise<boolean> => {
+    if (destroyed || viewMode !== "compare" || compareBusy) {
+      return false;
+    }
+    const active = tabManager.getActiveTab();
+    const ctx = getCompareContext(active);
+    if (!active || !ctx || !ctx.canRevert || active.readOnly || active.sessionFinished) {
+      restoreDocumentFocus();
+      return false;
+    }
+
+    const expectedDocId = active.id;
+    const expectedGen = active.generation;
+    compareBusy = true;
+    try {
+      const result = await client.revertHunk({
+        before: ctx.before,
+        after: ctx.after,
+        index,
+      });
+      if (destroyed) {
+        return false;
+      }
+      const liveTab = tabManager.getActiveTab();
+      if (
+        !liveTab ||
+        liveTab.id !== expectedDocId ||
+        liveTab.generation !== expectedGen ||
+        liveTab.readOnly ||
+        liveTab.sessionFinished
+      ) {
+        return false;
+      }
+      applyingCompareRevert = true;
+      try {
+        editor.setValue(result.content, { isolateUndo: true });
+      } finally {
+        applyingCompareRevert = false;
+      }
+      compareBusy = false;
+      await refreshCompareView({
+        hunks: result.hunks,
+        beforeWords: result.beforeWords,
+        afterWords: result.afterWords,
+        wordDelta: result.wordDelta,
+      });
+      setStatus(`Reverted hunk ${index + 1}`);
+      restoreDocumentFocus();
+      return true;
+    } catch (error) {
+      compareBusy = false;
+      if (!destroyed) {
+        setStatus(formatIpcError(error, active.title));
+        restoreDocumentFocus();
+      }
+      return false;
+    } finally {
+      compareBusy = false;
+    }
+  };
+
+  const revertCompareToOriginal = async (): Promise<boolean> => {
+    if (destroyed || viewMode !== "compare" || compareBusy) {
+      return false;
+    }
+    const active = tabManager.getActiveTab();
+    const ctx = getCompareContext(active);
+    if (!active || !ctx || !ctx.canRevert || active.readOnly || active.sessionFinished) {
+      restoreDocumentFocus();
+      return false;
+    }
+    if (ctx.before === ctx.after) {
+      restoreDocumentFocus();
+      return false;
+    }
+    applyingCompareRevert = true;
+    try {
+      editor.setValue(ctx.before, { isolateUndo: true });
+    } finally {
+      applyingCompareRevert = false;
+    }
+    await refreshCompareView();
+    setStatus("Reverted draft to original baseline");
+    restoreDocumentFocus();
+    return true;
+  };
+
+  const compareView = createCompareView({
+    parent: comparePane,
+    initialLayout: compareLayout,
+    onLayoutChange: (next) => {
+      compareLayout = next;
+    },
+    onRevertHunk: (index) => {
+      void revertCompareHunk(index);
+    },
+    onRevertToOriginal: () => {
+      void revertCompareToOriginal();
+    },
+  });
+  compareHandle = compareView;
+
+  const currentReferenceChoices = () => {
+    const active = tabManager.getActiveTab();
+    const workspacePaths = workspaceFiles.map((node) => node.absPath);
+    const voiceReferencePaths: string[] = [];
+    if (voiceProject !== null) {
+      const base = normalizePathKey(voiceProject);
+      for (const name of ["STYLE.md", "AUDIENCE.md"]) {
+        const candidate = `${base}/${name}`;
+        if (
+          workspacePaths.some((p) => normalizePathKey(p) === candidate) ||
+          (referenceSource?.kind === "file" &&
+            normalizePathKey(referenceSource.path) === candidate)
+        ) {
+          voiceReferencePaths.push(candidate);
+        }
+      }
+    }
+    return buildReferenceChoices({
+      isSession: Boolean(active && active.sessionId !== null),
+      activePath: active?.path ?? null,
+      workspacePaths,
+      voiceProject,
+      ...(voiceReferencePaths.length > 0 ? { voiceReferencePaths } : {}),
+      currentSource: referenceSource,
+    });
+  };
+
+  const syncReferencePaneUi = () => {
+    if (!referenceHandle) {
+      return;
+    }
+    const active = tabManager.getActiveTab();
+    if (referenceSource?.kind === "sessionOriginal") {
+      if (active && active.sessionId !== null) {
+        referenceTitle = "Original (before.md)";
+        referenceContent = active.beforeContent ?? "";
+        referenceError = null;
+      } else if (referenceOpen) {
+        referenceContent = "";
+        referenceTitle = "";
+      }
+    }
+    referenceHandle.update({
+      source: referenceSource,
+      title: referenceTitle,
+      content: referenceContent,
+      choices: currentReferenceChoices(),
+      mode: referenceMode,
+      error: referenceError,
+    });
+  };
+
+  const setReferenceSource = async (source: ReferenceSource): Promise<boolean> => {
+    const seq = ++referenceRequestSeq;
+    referenceSource = source;
+    referenceError = null;
+
+    if (source.kind === "sessionOriginal") {
+      const active = tabManager.getActiveTab();
+      if (!active || active.sessionId === null) {
+        referenceTitle = "Original (before.md)";
+        referenceContent = "";
+        referenceError = "No active edit session baseline";
+        syncReferencePaneUi();
+        return false;
+      }
+      const baseline = await ensureSessionBaseline(active);
+      if (destroyed || seq !== referenceRequestSeq) {
+        return false;
+      }
+      referenceTitle = "Original (before.md)";
+      referenceContent = baseline ?? "";
+      referenceOpen = true;
+      splitHandle.setSecondaryVisible(true);
+      toolbar.setActive("toggle-reference", true);
+      syncReferencePaneUi();
+      return true;
+    }
+
+    const inVoice = isPathUnderDir(voiceProject, source.path);
+    const inWorkspace = isPathUnderDir(workspaceRoot, source.path);
+    try {
+      const opened = await client.openFile({
+        path: source.path,
+        ...(inWorkspace && workspaceRoot !== null ? { workspaceRoot } : {}),
+        ...(voiceProject !== null ? { voiceProject } : {}),
+      });
+      if (destroyed || seq !== referenceRequestSeq) {
+        return false;
+      }
+      referenceSource = { kind: "file", path: opened.path };
+      referenceTitle = opened.name;
+      referenceContent = opened.content;
+      referenceError = null;
+      referenceOpen = true;
+      splitHandle.setSecondaryVisible(true);
+      toolbar.setActive("toggle-reference", true);
+      syncReferencePaneUi();
+      return true;
+    } catch (error) {
+      if (destroyed || seq !== referenceRequestSeq) {
+        return false;
+      }
+      const label = inVoice ? basenameOf(source.path) : source.path;
+      const msg = formatIpcError(error, label);
+      referenceTitle = basenameOf(source.path);
+      referenceContent = "";
+      referenceError = `Cannot read reference: ${msg}`;
+      setStatus(referenceError);
+      syncReferencePaneUi();
+      return false;
+    }
+  };
+
+  const toggleReferenceSplit = async (forceOpen?: boolean): Promise<boolean> => {
+    const nextOpen = forceOpen ?? !referenceOpen;
+    if (!nextOpen) {
+      referenceOpen = false;
+      splitHandle.setSecondaryVisible(false);
+      toolbar.setActive("toggle-reference", false);
+      restoreDocumentFocus();
+      return false;
+    }
+
+    referenceOpen = true;
+    splitHandle.setSecondaryVisible(true);
+    toolbar.setActive("toggle-reference", true);
+
+    if (referenceSource === null) {
+      const active = tabManager.getActiveTab();
+      if (active) {
+        const availablePaths = workspaceFiles.map((node) => node.absPath);
+        const styleBase = voiceProject ?? workspaceRoot;
+        const stylePath = styleBase
+          ? `${normalizePathKey(styleBase)}/STYLE.md`
+          : null;
+        const defaultSrc = selectDefaultReferenceSource({
+          isSession: active.sessionId !== null,
+          activePath: active.path,
+          availablePaths,
+          stylePath,
+        });
+        if (defaultSrc) {
+          await setReferenceSource(defaultSrc);
+          return true;
+        }
+      }
+    } else if (referenceSource.kind === "sessionOriginal") {
+      await setReferenceSource(referenceSource);
+      return true;
+    }
+
+    syncReferencePaneUi();
+    return true;
+  };
+
+  const referencePane = createReferencePane({
+    parent: splitHandle.secondaryPanel,
+    initialMode: referenceMode,
+    onSelectSource: (source) => {
+      void setReferenceSource(source);
+    },
+    onToggleMode: (mode) => {
+      referenceMode = mode;
+    },
+    onEditInTab: (path) => {
+      void openFile(path);
+    },
+    onClose: () => {
+      void toggleReferenceSplit(false);
+    },
+  });
+  referenceHandle = referencePane;
+
   const restoreDocumentFocus = () => {
     if (destroyed) {
       return;
     }
-    if (viewMode === "preview") {
+    if (viewMode === "compare") {
+      compareView.focus();
+    } else if (viewMode === "preview") {
       preview.focus();
     } else {
       editor.focus();
@@ -1996,6 +2575,26 @@ export function mountApp(
         },
       },
       {
+        id: "mode-compare",
+        name: "Switch to Compare",
+        shortcut: `${mod}+D`,
+        keywords: ["diff", "hunks", "revert"],
+        enabled: canCompareTab(active),
+        run: async () => {
+          await openCompare();
+        },
+      },
+      {
+        id: "toggle-reference",
+        name: "Toggle Reference Split",
+        shortcut: `${mod}+\\`,
+        keywords: ["split", "side", "reference", "before"],
+        enabled: true,
+        run: async () => {
+          await toggleReferenceSplit();
+        },
+      },
+      {
         id: "toggle-voice-lens",
         name: "Toggle Voice Lens",
         shortcut: `${mod}+L`,
@@ -2235,6 +2834,14 @@ export function mountApp(
           id: `reload-${tab.id}`,
           title: msg,
           variant: "info",
+          action: {
+            label: "Compare",
+            onAction: async () => {
+              activateTab(tab.id, true);
+              externalCompareDocId = tab.id;
+              await openCompare();
+            },
+          },
         });
         break;
       }
@@ -2247,6 +2854,9 @@ export function mountApp(
         }
         if (event.treeChanged || event.voiceDataChanged) {
           void refreshSidebarFromWatcher(event.treeChanged, event.voiceDataChanged);
+          if (referenceOpen && referenceSource?.kind === "file") {
+            void setReferenceSource(referenceSource);
+          }
         }
         break;
       }
@@ -2300,10 +2910,16 @@ export function mountApp(
     if (!next) {
       return;
     }
+    if (externalCompareDocId !== null && externalCompareDocId !== next.id) {
+      externalCompareDocId = null;
+    }
     if (syncTabsWidget) {
       tabsHandle.select(next.id);
     }
     renderActiveTabInEditor();
+    if (referenceOpen && referenceSource?.kind === "sessionOriginal") {
+      void setReferenceSource(referenceSource);
+    }
     if (!tabManager.getActiveJudgeReport(voiceProject)) {
       scheduleJudge();
     }
@@ -2498,6 +3114,19 @@ export function mountApp(
         voiceProject: sessionOpts.voiceProject,
       });
 
+      const resolvedBeforePath =
+        sessionOpts.beforePath ?? opened.path.replace(/\/after\.md$/, "/before.md");
+      let beforeContent: string | null = null;
+      try {
+        const beforeOpened = await client.openFile({
+          path: resolvedBeforePath,
+          voiceProject: sessionOpts.voiceProject,
+        });
+        beforeContent = beforeOpened.content;
+      } catch {
+        beforeContent = null;
+      }
+
       const outcome = tabManager.openSessionTab({
         voiceProject: sessionOpts.voiceProject,
         sessionId: sessionOpts.sessionId,
@@ -2506,6 +3135,7 @@ export function mountApp(
         ...(sessionOpts.beforePath !== undefined
           ? { beforePath: sessionOpts.beforePath }
           : {}),
+        beforeContent,
         ...(sessionOpts.origin !== undefined ? { sessionOrigin: sessionOpts.origin } : {}),
         ...(sessionOpts.section !== undefined ? { sessionSection: sessionOpts.section } : {}),
         content: opened.content,
@@ -2610,7 +3240,49 @@ export function mountApp(
     }
   };
 
+  const applyViewModeVisibility = (mode: DocumentViewMode) => {
+    const isWrite = mode === "write";
+    const isPreview = mode === "preview";
+    const isCompare = mode === "compare";
+    editorPane.hidden = !isWrite;
+    previewPane.hidden = !isPreview;
+    comparePane.hidden = !isCompare;
+    toolbar.setActive("toggle-preview", isPreview);
+    toolbar.setActive("toggle-compare", isCompare);
+  };
+
+  const openCompare = async (): Promise<boolean> => {
+    const active = tabManager.getActiveTab();
+    if (!active || !canCompareTab(active)) {
+      setStatus("Compare is available for edit sessions or external changes");
+      return false;
+    }
+    if (viewMode === "write" && !active.readOnly) {
+      tabManager.updateContent(active.id, editor.getValue());
+    }
+    if (editor.isSearchOpen()) {
+      editor.closeSearch();
+    }
+    viewMode = "compare";
+    applyViewModeVisibility("compare");
+    updateDocStatus(active, active.content);
+    const ok = await refreshCompareView();
+    if (!ok && viewMode === "compare" && !getCompareContext(tabManager.getActiveTab())) {
+      viewMode = "write";
+      applyViewModeVisibility("write");
+      updateDocStatus(active, active.content);
+      restoreDocumentFocus();
+      return false;
+    }
+    restoreDocumentFocus();
+    return true;
+  };
+
   const setViewMode = (mode: DocumentViewMode) => {
+    if (mode === "compare") {
+      void openCompare();
+      return;
+    }
     if (viewMode === mode) {
       return;
     }
@@ -2618,13 +3290,13 @@ export function mountApp(
     if (viewMode === "write" && active && !active.readOnly) {
       tabManager.updateContent(active.id, editor.getValue());
     }
+    if (viewMode === "compare") {
+      externalCompareDocId = null;
+    }
     viewMode = mode;
-    const isPreview = mode === "preview";
-    editorPane.hidden = isPreview;
-    previewPane.hidden = !isPreview;
-    toolbar.setActive("toggle-preview", isPreview);
+    applyViewModeVisibility(mode);
     if (active) {
-      if (isPreview) {
+      if (mode === "preview") {
         preview.update(active.content);
       }
       updateDocStatus(active, active.content);
@@ -2711,6 +3383,20 @@ export function mountApp(
       setViewMode(viewMode === "preview" ? "write" : "preview");
       return;
     }
+    if (isMod && !event.shiftKey && !event.altKey && keyLower === "d") {
+      event.preventDefault();
+      if (viewMode === "compare") {
+        setViewMode("write");
+      } else {
+        void openCompare();
+      }
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && event.key === "\\") {
+      event.preventDefault();
+      void toggleReferenceSplit();
+      return;
+    }
     if (isMod && !event.shiftKey && !event.altKey && keyLower === "j") {
       event.preventDefault();
       setInspectorVisible(!inspectorVisible);
@@ -2758,12 +3444,17 @@ export function mountApp(
   updateDocStatus(firstTab, firstTab.content);
   updateCursorStatus(editor.getCursor());
   saveBtn.setDisabled(firstTab.readOnly);
+  toolbar.setDisabled("toggle-compare", !canCompareTab(firstTab));
   syncInspectorAndVoiceLens();
+  syncReferencePaneUi();
 
   return {
     root: shell,
     editor,
     preview,
+    compare: compareView,
+    reference: referencePane,
+    split: splitHandle,
     inspector,
     conflictDialog,
     rulesChecksDialog,
@@ -2807,6 +3498,28 @@ export function mountApp(
       return viewMode;
     },
     setViewMode,
+    openCompare,
+    getCompareLayout() {
+      return compareLayout;
+    },
+    setCompareLayout(layout: CompareLayout) {
+      compareLayout = layout;
+      compareView.setLayout(layout);
+    },
+    revertCompareHunk,
+    revertCompareToOriginal,
+    isReferenceOpen() {
+      return referenceOpen;
+    },
+    toggleReferenceSplit,
+    setReferenceSource,
+    getReferenceMode() {
+      return referenceMode;
+    },
+    setReferenceMode(mode: ReferenceRenderMode) {
+      referenceMode = mode;
+      referencePane.setMode(mode);
+    },
     setSidebarVisible,
     isSidebarVisible() {
       return sidebarVisible;
@@ -2849,6 +3562,9 @@ export function mountApp(
       toasts.destroy();
       statusBar.destroy();
       inspector.destroy();
+      referencePane.destroy();
+      compareView.destroy();
+      splitHandle.destroy();
       preview.destroy();
       editor.destroy();
       shell.remove();

@@ -17,12 +17,13 @@ use std::sync::Arc;
 use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
 use ghostless_studio::{
     BridgeBuildSummary, BridgeNoteSaveResult, ChecksDecideRequest, ChecksSummary,
-    ConflictResolution, ConflictResolveResult, DocumentChangeAck, DocumentRegistration,
-    FlushReason, FlushReport, FolderSearchRequest, FolderSearchResult, JsonMap, JsonValue,
-    OpenFileResponse, PingResponse, PromoteRequest, RecoveryEntry, ResolveProjectResponse,
-    RuleSummary, RulesDecideRequest, SaveFileRequest, SaveFileResponse, SaveNoteRequest,
-    SessionFinishRequest, SessionListItem, SessionSnapshotRequest, SessionStartRequest,
-    StudioError, StudioJudgeResponse, StudioService, WorkspaceTree,
+    ConflictResolution, ConflictResolveResult, DiffHunksResponse, DocumentChangeAck,
+    DocumentRegistration, FlushReason, FlushReport, FolderSearchRequest, FolderSearchResult,
+    JsonMap, JsonValue, OpenFileResponse, PingResponse, PromoteRequest, RecoveryEntry,
+    ResolveProjectResponse, RevertHunkResponse, RuleSummary, RulesDecideRequest, SaveFileRequest,
+    SaveFileResponse, SaveNoteRequest, SessionFinishRequest, SessionListItem,
+    SessionSnapshotRequest, SessionStartRequest, StudioError, StudioJudgeResponse, StudioService,
+    WorkspaceTree,
 };
 use tauri::{Emitter, Manager};
 
@@ -358,6 +359,20 @@ fn cancel_workspace_search(service: tauri::State<'_, StudioService>) -> u64 {
     service.cancel_workspace_search()
 }
 
+#[tauri::command]
+fn diff_hunks(before: String, after: String) -> DiffHunksResponse {
+    ghostless_studio::compute_diff_hunks(&before, &after)
+}
+
+#[tauri::command]
+fn revert_hunk(
+    before: String,
+    after: String,
+    index: usize,
+) -> Result<RevertHunkResponse, StudioError> {
+    ghostless_studio::apply_revert_hunk(&before, &after, index)
+}
+
 fn run_gui(launch: LaunchOptions) {
     apply_linux_dmabuf_guard();
 
@@ -419,6 +434,8 @@ fn run_gui(launch: LaunchOptions) {
             resolve_external_conflict,
             search_workspace,
             cancel_workspace_search,
+            diff_hunks,
+            revert_hunk,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");

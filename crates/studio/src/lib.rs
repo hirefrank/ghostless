@@ -11,6 +11,7 @@ pub mod autosave;
 pub mod commands;
 pub mod error;
 pub mod fs_policy;
+pub mod hunks;
 pub mod judge;
 pub mod recovery;
 pub mod runtime;
@@ -37,6 +38,10 @@ pub use fs_policy::{
 };
 pub use ghostless_core::schema::{
     BridgeBuildSummary, BridgeNoteSaveResult, ChecksSummary, RuleSummary,
+};
+pub use hunks::{
+    DiffHunkDto, DiffHunksResponse, RevertHunkResponse, TextHunk, apply_revert_hunk,
+    compute_diff_hunks, count_words, diff_hunks, revert_hunk_text,
 };
 pub use judge::{
     NEEDS_BUILD_ERROR, StatsCache, StudioJudgeReport, StudioJudgeResponse, build_voice_project,

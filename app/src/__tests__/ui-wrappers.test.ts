@@ -3,7 +3,9 @@ import {
   createUiButton,
   createUiCommand,
   createUiDialog,
+  createUiResizable,
   createUiScrollArea,
+  createUiSegmentedControl,
   createUiTabs,
   createUiToastRegion,
   createUiToolbar,
@@ -300,6 +302,67 @@ describe("UI SDK wrappers", () => {
     expect(ranked[0]?.id).toBe("seeds/update-your-story/answers.md");
 
     cmd.destroy();
+  });
+
+  it("renders createUiResizable with primary/secondary panels, handle, and split toggle", () => {
+    const split = createUiResizable({
+      testId: "test-split",
+      handleAriaLabel: "Resize reference split",
+      handleTestId: "test-handle",
+      secondaryVisible: false,
+      primary: { id: "primary-p", defaultSize: 60, minSize: 30, testId: "p1" },
+      secondary: { id: "secondary-p", defaultSize: 40, minSize: 25, testId: "p2" },
+    });
+    document.body.appendChild(split.element);
+
+    expect(split.element.tagName.toLowerCase()).toBe("ui-resizable");
+    expect(split.primaryPanel.tagName.toLowerCase()).toBe("ui-resizable-panel");
+    expect(split.secondaryPanel.tagName.toLowerCase()).toBe("ui-resizable-panel");
+    expect(split.handle.tagName.toLowerCase()).toBe("ui-resizable-handle");
+    expect(split.isSecondaryVisible()).toBe(false);
+    expect(split.element.dataset["split"]).toBe("false");
+    expect(split.secondaryPanel.hidden).toBe(true);
+    expect(split.handle.hidden).toBe(true);
+
+    split.setSecondaryVisible(true);
+    expect(split.isSecondaryVisible()).toBe(true);
+    expect(split.element.dataset["split"]).toBe("true");
+    expect(split.secondaryPanel.hidden).toBe(false);
+    expect(split.handle.hidden).toBe(false);
+
+    split.setLayout([55, 45]);
+    expect(split.getLayout().length).toBe(2);
+
+    split.destroy();
+  });
+
+  it("renders createUiSegmentedControl on stable toggle-group and switches selection", () => {
+    const onChange = vi.fn();
+    const control = createUiSegmentedControl<"split" | "unified">({
+      ariaLabel: "Diff layout",
+      defaultValue: "split",
+      options: [
+        { value: "split", label: "Split", testId: "opt-split" },
+        { value: "unified", label: "Unified", testId: "opt-unified" },
+      ],
+      onChange,
+    });
+    document.body.appendChild(control.element);
+
+    expect(control.element.tagName.toLowerCase()).toBe("ui-toggle-group");
+    expect(control.getValue()).toBe("split");
+    expect(control.getOptionElement("split")?.dataset["selected"]).toBe("true");
+
+    control.getOptionElement("unified")?.click();
+    expect(control.getValue()).toBe("unified");
+    expect(onChange).toHaveBeenCalledWith("unified");
+    expect(control.getOptionElement("unified")?.dataset["selected"]).toBe("true");
+
+    control.setValue("split");
+    expect(control.getValue()).toBe("split");
+    expect(onChange).toHaveBeenCalledTimes(1);
+
+    control.destroy();
   });
 
   it("isolates all @ui-sdk imports strictly inside src/ui/", () => {
