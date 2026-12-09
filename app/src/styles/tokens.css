@@ -1,0 +1,68 @@
+/* Declare the UI SDK cascade layer first so unlayered Ghostless tokens and styles win cleanly. */
+@layer ui-sdk;
+
+:root {
+  color-scheme: light dark;
+
+  /* Surface & ink tokens */
+  --gl-bg: #faf9f6;
+  --gl-bg-subtle: #f2f0ea;
+  --gl-bg-elevated: #ffffff;
+  --gl-ink: #1c1b18;
+  --gl-ink-muted: #5c5952;
+  --gl-border: #dfdCD4;
+  --gl-border-strong: #c8c4b8;
+  --gl-accent: #2c5282;
+  --gl-accent-soft: #e6eef8;
+  --gl-accent-ink: #ffffff;
+  --gl-status-ok: #276749;
+  --gl-status-warn: #975a16;
+
+  /* Map UI SDK tokens to Ghostless palette */
+  --ui-background: var(--gl-bg);
+  --ui-foreground: var(--gl-ink);
+  --ui-muted: var(--gl-bg-subtle);
+  --ui-muted-foreground: var(--gl-ink-muted);
+  --ui-border: var(--gl-border);
+  --ui-input: var(--gl-border-strong);
+  --ui-primary: var(--gl-accent);
+  --ui-primary-foreground: var(--gl-accent-ink);
+  --ui-ring: var(--gl-accent-soft);
+  --ui-ring-border: var(--gl-accent);
+  --ui-radius: 4px;
+
+  /* Typography */
+  --gl-font-ui: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --gl-font-prose: "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --gl-font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gl-font-size-ui: 13px;
+  --gl-font-size-editor: 15px;
+  --gl-line-height-editor: 1.65;
+
+  /* Layout metrics (fluid / tiling-WM safe) */
+  --gl-toolbar-height: 40px;
+  --gl-tabs-height: 36px;
+  --gl-statusbar-height: 28px;
+  --gl-sidebar-width: clamp(180px, 22vw, 260px);
+  --gl-space-1: 4px;
+  --gl-space-2: 8px;
+  --gl-space-3: 12px;
+  --gl-space-4: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root {
+    --gl-bg: #171715;
+    --gl-bg-subtle: #1f1f1c;
+    --gl-bg-elevated: #262622;
+    --gl-ink: #eceae4;
+    --gl-ink-muted: #a29e94;
+    --gl-border: #31302b;
+    --gl-border-strong: #46443d;
+    --gl-accent: #63a4ff;
+    --gl-accent-soft: #1f334d;
+    --gl-accent-ink: #0f1722;
+    --gl-status-ok: #68d391;
+    --gl-status-warn: #f6ad55;
+  }
+}

@@ -31,18 +31,31 @@ jobs:
             libayatana-appindicator3-dev \
             librsvg2-dev \
             patchelf
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "12.23.0"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      - name: Typecheck frontend
+        working-directory: app
+        run: pnpm run typecheck
+      - name: Test frontend
+        working-directory: app
+        run: pnpm run test
+      - name: Build frontend
+        working-directory: app
+        run: pnpm run build
       - name: Install Rust toolchain from rust-toolchain.toml
         run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@v2
         with:
           key: app-${{ matrix.os }}
-      - name: Ensure placeholder frontendDist exists
-        shell: bash
-        run: |
-          if [ ! -f app/dist/index.html ]; then
-            mkdir -p app/dist
-            printf '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ghostless</title></head><body></body></html>\n' > app/dist/index.html
-          fi
       - name: Lint ghostless-app
         run: cargo clippy -p ghostless-app --all-targets --locked -- -D warnings
       - name: Build ghostless-app

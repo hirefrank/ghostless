@@ -1,0 +1,144 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import {
+  createUiButton,
+  createUiScrollArea,
+  createUiTabs,
+  createUiToolbar,
+  createUiTree,
+} from "../ui/index.ts";
+
+afterEach(() => {
+  document.body.innerHTML = "";
+});
+
+describe("UI SDK wrappers", () => {
+  it("renders createUiButton and updates disabled/active/label state", async () => {
+    const onAction = vi.fn();
+    const handle = createUiButton({
+      label: "Save",
+      ariaLabel: "Save draft",
+      className: "gl-btn",
+      onAction,
+    });
+    document.body.appendChild(handle.element);
+    await Promise.resolve();
+
+    expect(handle.element.tagName.toLowerCase()).toBe("ui-button");
+    expect(handle.button.textContent).toBe("Save");
+    expect(handle.button.getAttribute("aria-label")).toBe("Save draft");
+    expect(handle.button.className).toBe("gl-btn");
+
+    handle.button.click();
+    expect(onAction).toHaveBeenCalledTimes(1);
+
+    handle.setLabel("Saved");
+    handle.setActive(true);
+    handle.setDisabled(true);
+    expect(handle.button.textContent).toBe("Saved");
+    expect(handle.button.dataset["active"]).toBe("true");
+    expect(handle.element.hasAttribute("disabled")).toBe(true);
+  });
+
+  it("renders createUiToolbar with buttons, separator, and disabled guard", () => {
+    const onFind = vi.fn();
+    const onBuild = vi.fn();
+    const toolbar = createUiToolbar({
+      ariaLabel: "Editor actions",
+      buttonClassName: "gl-toolbar-btn",
+      items: [
+        { kind: "button", id: "find", label: "Find", onClick: onFind },
+        { kind: "separator" },
+        {
+          kind: "button",
+          id: "build",
+          label: "Build",
+          disabled: true,
+          onClick: onBuild,
+        },
+      ],
+    });
+    document.body.appendChild(toolbar.element);
+
+    expect(toolbar.element.tagName.toLowerCase()).toBe("ui-toolbar");
+    expect(toolbar.element.getAttribute("aria-label")).toBe("Editor actions");
+    expect(toolbar.element.querySelector("ui-toolbar-separator")).not.toBeNull();
+
+    toolbar.getButton("find")?.click();
+    expect(onFind).toHaveBeenCalledTimes(1);
+
+    toolbar.getButton("build")?.click();
+    expect(onBuild).not.toHaveBeenCalled();
+
+    toolbar.setDisabled("build", false);
+    toolbar.getButton("build")?.click();
+    expect(onBuild).toHaveBeenCalledTimes(1);
+  });
+
+  it("renders createUiTabs and switches selected tab", () => {
+    const onChange = vi.fn();
+    const tabs = createUiTabs({
+      ariaLabel: "Open documents",
+      defaultValue: "draft.md",
+      tabs: [
+        { id: "draft.md", label: "draft.md" },
+        { id: "notes.md", label: "notes.md" },
+      ],
+      onChange,
+    });
+    document.body.appendChild(tabs.element);
+
+    expect(tabs.element.tagName.toLowerCase()).toBe("ui-tabs");
+    expect(tabs.getValue()).toBe("draft.md");
+    expect(tabs.element.querySelectorAll("ui-tabs-tab")).toHaveLength(2);
+
+    tabs.select("notes.md");
+    expect(tabs.getValue()).toBe("notes.md");
+    expect(onChange).toHaveBeenCalledWith("notes.md");
+  });
+
+  it("renders createUiTree hierarchy and exposes selection", () => {
+    const tree = createUiTree({
+      ariaLabel: "Workspace files",
+      defaultExpanded: ["workspace"],
+      defaultSelected: "draft.md",
+      nodes: [
+        {
+          id: "workspace",
+          label: "Workspace",
+          children: [{ id: "draft.md", label: "draft.md" }],
+        },
+      ],
+    });
+    document.body.appendChild(tree.element);
+
+    expect(tree.element.tagName.toLowerCase()).toBe("ui-tree");
+    expect(tree.element.querySelectorAll("ui-tree-item")).toHaveLength(2);
+    expect(tree.element.querySelector("ui-tree-group")).not.toBeNull();
+    expect(tree.getSelected()).toBe("draft.md");
+  });
+
+  it("renders createUiScrollArea with viewport, content, and scrollbar", () => {
+    const area = createUiScrollArea({ ariaLabel: "Sidebar scroll" });
+    document.body.appendChild(area.element);
+
+    expect(area.element.tagName.toLowerCase()).toBe("ui-scroll-area");
+    expect(area.element.querySelector("ui-scroll-area-viewport")).not.toBeNull();
+    expect(area.element.querySelector("ui-scroll-area-scrollbar")).not.toBeNull();
+    expect(area.content.tagName.toLowerCase()).toBe("ui-scroll-area-content");
+  });
+
+  it("isolates all @ui-sdk imports strictly inside src/ui/", () => {
+    const sources = import.meta.glob<string>(
+      ["../**/*.ts", "!../ui/**/*.ts", "!./**/*.ts"],
+      { query: "?raw", import: "default", eager: true },
+    );
+
+    const violations: string[] = [];
+    for (const [path, source] of Object.entries(sources)) {
+      if (source.includes("@ui-sdk/")) {
+        violations.push(path);
+      }
+    }
+    expect(violations).toEqual([]);
+  });
+});

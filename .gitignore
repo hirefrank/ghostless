@@ -19,3 +19,5 @@ coverage.json
 /editor/target/
 /native/*
 !/native/README.md
+app/node_modules
+app/dist
