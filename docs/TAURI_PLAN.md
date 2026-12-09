@@ -13,8 +13,10 @@ home-folder tarball self-updates on Linux (`ghostless update`), replacing Rune.
 
 Ship **one true dual-mode binary** (`ghostless`) on macOS and Linux. Parse args
 with `clap` first: any subcommand or flag runs headlessly on stdio and exits
-before Tauri/GTK starts, except `ghostless edit` and `ghostless sessions --open`,
-which open the GUI (Frank, Dec 9, 2026); **no args always launches the GUI**.
+before Tauri/GTK starts, except `ghostless edit`, `ghostless sessions --open`,
+and the editor launch flags (`--folder`, `--draft`, `--session`,
+`--link-draft`), which open the GUI (Frank, Dec 9, 2026); **no args always
+launches the GUI**.
 Help is `ghostless --help`.
 
 Do it in two ordered steps:
@@ -312,7 +314,7 @@ the top of `src-tauri/src/main.rs` **before** `tauri::Builder` (never use
 `tauri-plugin-cli`):
 
 - Any subcommand or flag (`init`, `build`, `judge`, `bridge`, `-h`/`--help`,
-  `-V`/`--version`, ...) except the two GUI-entry commands below runs on stdio
+  `-V`/`--version`, ...) except the GUI-entry commands and flags below runs on stdio
   and calls `std::process::exit(code)` with no WebView or GTK init, running
   freely while the Studio is open.
 - **No args always launches the GUI.** macOS LaunchServices, a Linux `.desktop`
@@ -324,10 +326,27 @@ the top of `src-tauri/src/main.rs` **before** `tauri::Builder` (never use
   matches on the parsed subcommand: `Edit { .. }`, and `Sessions` when
   `--open` is set, skip the CLI exit and fall through to Tauri startup, passing
   the draft or session id to the Studio; `sessions` without `--open` stays a
-  CLI command. Every other subcommand or flag, including the editor-only flags
-  (`--folder`, `--draft`, `--session`, `--link-draft`), runs as the CLI.
-  `--project` applies to either mode. If the Studio is already open,
+  CLI command. Every other subcommand or flag runs as the CLI. `--project`
+  applies to either mode. If the Studio is already open,
   `tauri-plugin-single-instance` focuses it and forwards the draft or session.
+- **Editor launch flags open the GUI (Frank, Dec 9, 2026):** `--folder DIR`,
+  `--draft FILE`, `--session ID`, and `--link-draft [FILE]` open the app
+  window, for example `ghostless --folder ~/writing`. The top-level clap
+  parser declares them as optional GUI-launch arguments alongside an optional
+  subcommand, so one parse yields both. After parsing, `main` checks for a
+  parsed subcommand first:
+  - No subcommand and at least one of these flags: skip the CLI exit and start
+    Tauri, handing the Studio a launch target built from their values (folder,
+    draft, session id, linked draft), keeping today's editor rules: pass the
+    draft once, exactly one of `--draft` or `--session`, and no mixing of
+    workspace and session targets (`editor/src/session.rs`).
+  - A CLI subcommand together with any of these flags (for example `ghostless
+    judge --folder ~/writing`): a usage error printed to stderr, exit `2`,
+    before Tauri starts. `--session` used as a CLI subcommand's own option
+    (`finish --session`, `snapshot --session`) stays a CLI option.
+  - The GUI-entry commands `edit <draft>` and `sessions --open <id>` take no
+    editor launch flags today (`lib/ghostless/cli.py`), so combining them with
+    one is the same usage error, exit `2`.
 - Register [`tauri-plugin-single-instance`](https://v2.tauri.app/plugin/single-instance/)
   first in `tauri::Builder` (GUI path only) so a second GUI launch focuses the
   running window and forwards args.
@@ -481,6 +500,7 @@ those to `--help` at cutover.
 | Target platforms (round 3) | **Drop Windows;** macOS and Linux only | Deliberate scope cut eliminating a companion console binary, second OS signing stack, and third WebView. Existing product impact inventoried in Section 2 (unchanged in this PR). |
 | Binary dispatch (round 3) | **Single dual-mode binary** on macOS and Linux | `clap` parses first and exits as CLI on any subcommand/flag; zero args always launches GUI (`ghostless --help` for help). |
 | GUI-entry commands (Dec 9, 2026) | **Decided by Frank:** `ghostless edit` and `ghostless sessions --open` open the app window; every other subcommand or flag is CLI; no args opens the GUI | Keeps today's editor-launch commands working for writers and the `ghostless-edit` skill. |
+| Editor launch flags (Dec 9, 2026) | **Decided by Frank:** `--folder`, `--draft`, `--session`, `--link-draft` open the app window with their values (e.g. `ghostless --folder ~/writing`); combined with a CLI subcommand they are a usage error, exit `2` | Same launch behavior as today's Rune editor. |
 | Linux distribution (round 3) | **Home-folder `.tar.gz`** + `ghostless update`; **skip AppImage**; optional AUR `-bin` later | Drops `.deb`/`.rpm` `pkexec` escalation and avoids FUSE + rolling-distro glibc/Mesa/WebKitGTK issues; verifies minisign via shared `latest.json`. |
 | Cargo layout (round 3) | **Small Cargo workspace** (`ghostless-core` + `crates/cli` + `src-tauri/`) | Compile-time enforcement of zero `tauri`/`clap` in core; headless Step 1 and Linux CLI builds need no WebKitGTK; compiles one dual-mode binary in Step 2. |
 | Self-update command (round 3) | **Reuse `ghostless update`** | Extends existing subcommand for signed Linux tarballs while keeping managed-package guidance and embedded skill refreshes in one command. |
