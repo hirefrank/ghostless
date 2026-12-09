@@ -20,6 +20,10 @@ use ghostless_core::io::{atomic_write_json, atomic_write_text, py_repr_str};
 use ghostless_core::paths::{
     data_home, expanduser, find_project_with_source, home_dir, resolve_path, suite_root, version,
 };
+use ghostless_core::updater::{
+    CurlHttpClient, DEFAULT_LATEST_JSON_URL, EMBEDDED_UPDATER_PUBLIC_KEY, HttpClient,
+    TarballUpdateConfig, UpdateOutcome, UpdaterError, perform_tarball_update,
+};
 
 use crate::argparse;
 use crate::launch::{
@@ -1102,19 +1106,134 @@ fn update_git_checkout(
     install_skills_with_writer(agent, true, false, false, false, stdout)
 }
 
-/// Update an npm global install or Git checkout, then refresh installed skills.
-pub fn update(agent: &str) -> Result<i32, CoreError> {
-    update_with_runner(agent, &SystemRunner, &mut io::stdout(), &mut io::stderr())
+/// Classified install source for a standalone native `ghostless` binary
+/// (when no `suite_root()` checkout or npm package is present).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum InstallKind {
+    /// Linux home-folder `.tar.gz` install (e.g. `~/.local/bin/ghostless`, `~/bin/ghostless`).
+    LinuxTarball { binary_path: PathBuf },
+    /// Homebrew Cellar/Caskroom/Linuxbrew install.
+    Homebrew,
+    /// macOS `Ghostless.app/Contents/MacOS/ghostless` bundle.
+    MacOsAppBundle,
+    /// System / distro / AUR / Flatpak / Snap / Nix package install.
+    SystemPackage,
+    /// Cargo-installed binary under `~/.cargo/bin/`.
+    CargoInstall,
+    /// Any other standalone install that does not support in-place self-update.
+    Unsupported,
 }
 
-fn update_with_runner(
+fn normalized_slash_path(path: &Path) -> String {
+    path.to_string_lossy().replace('\\', "/")
+}
+
+/// Classify a standalone `ghostless` executable path to determine whether
+/// `ghostless update` should self-update as a Linux home-folder tarball or
+/// print managed-package upgrade guidance.
+pub fn classify_install_kind(exe_path: &Path, home: &Path, target_os: &str) -> InstallKind {
+    let raw = normalized_slash_path(exe_path);
+    let lower = raw.to_ascii_lowercase();
+
+    if lower.contains(".app/contents/macos/") {
+        return InstallKind::MacOsAppBundle;
+    }
+
+    if raw.starts_with("/opt/homebrew/")
+        || raw.starts_with("/usr/local/Cellar/")
+        || raw.starts_with("/usr/local/Caskroom/")
+        || raw.starts_with("/home/linuxbrew/")
+        || lower.contains("/.linuxbrew/")
+    {
+        return InstallKind::Homebrew;
+    }
+
+    if raw.starts_with("/usr/")
+        || raw.starts_with("/bin/")
+        || raw.starts_with("/sbin/")
+        || raw.starts_with("/opt/")
+        || raw.starts_with("/snap/")
+        || raw.starts_with("/var/lib/flatpak/")
+        || raw.starts_with("/nix/")
+    {
+        return InstallKind::SystemPackage;
+    }
+
+    let cargo_bin = home.join(".cargo").join("bin");
+    if exe_path.starts_with(&cargo_bin) || lower.contains("/.cargo/bin/") {
+        return InstallKind::CargoInstall;
+    }
+
+    if target_os == "linux" && exe_path.starts_with(home) {
+        let managed_user_dirs = [
+            "/node_modules/",
+            "/.npm/",
+            "/.nvm/",
+            "/.pnpm/",
+            "/.cache/pnpm/",
+            "/mise/installs/node/",
+            "/fnm/",
+            "/asdf/",
+        ];
+        if !managed_user_dirs
+            .iter()
+            .any(|marker| lower.contains(marker))
+        {
+            return InstallKind::LinuxTarball {
+                binary_path: exe_path.to_path_buf(),
+            };
+        }
+    }
+
+    InstallKind::Unsupported
+}
+
+pub(crate) struct UpdateContext<'a> {
+    pub suite_root: Option<&'a Path>,
+    pub current_exe: Option<&'a Path>,
+    pub home_dir: &'a Path,
+    pub target_os: &'a str,
+    pub target_arch: &'a str,
+    pub current_version: &'a str,
+    pub manifest_url: &'a str,
+    pub public_key: &'a str,
+}
+
+/// Update a Linux tarball install, npm global install, or Git checkout, then refresh skills.
+pub fn update(agent: &str) -> Result<i32, CoreError> {
+    let root = suite_root();
+    let exe = env::current_exe().ok().map(|p| resolve_path(&p));
+    let home = resolve_path(&home_dir());
+    let ver = version();
+    let ctx = UpdateContext {
+        suite_root: root.as_deref(),
+        current_exe: exe.as_deref(),
+        home_dir: &home,
+        target_os: env::consts::OS,
+        target_arch: env::consts::ARCH,
+        current_version: &ver,
+        manifest_url: DEFAULT_LATEST_JSON_URL,
+        public_key: EMBEDDED_UPDATER_PUBLIC_KEY,
+    };
+    let http = CurlHttpClient::default();
+    update_with_context(
+        agent,
+        &ctx,
+        &SystemRunner,
+        &http,
+        &mut io::stdout(),
+        &mut io::stderr(),
+    )
+}
+
+fn update_suite_install(
+    root: &Path,
     agent: &str,
     runner: &dyn CommandRunner,
     stdout: &mut dyn Write,
     stderr: &mut dyn Write,
 ) -> Result<i32, CoreError> {
-    let root = require_suite_root()?;
-    if is_ephemeral_package(&root) {
+    if is_ephemeral_package(root) {
         writeln!(
             stdout,
             "This is a one-off npm/pnpm copy. Run `npx --yes ghostless@latest \
@@ -1128,7 +1247,7 @@ fn update_with_runner(
         .to_ascii_lowercase()
         .contains("/node_modules/ghostless");
     if root.join(".git").is_dir() && !in_node_modules {
-        return update_git_checkout(&root, agent, runner, stdout, stderr);
+        return update_git_checkout(root, agent, runner, stdout, stderr);
     }
     if env::var("GHOSTLESS_LAUNCHER").as_deref() != Ok("npm") {
         writeln!(
@@ -1176,6 +1295,135 @@ fn update_with_runner(
         return Ok(relink_code);
     }
     install_skills_with_writer(agent, true, false, false, false, stdout)
+}
+
+pub(crate) fn update_with_context(
+    agent: &str,
+    ctx: &UpdateContext<'_>,
+    runner: &dyn CommandRunner,
+    http: &dyn HttpClient,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<i32, CoreError> {
+    if let Some(root) = ctx.suite_root
+        && root.join("skills").is_dir()
+    {
+        return update_suite_install(root, agent, runner, stdout, stderr);
+    }
+
+    let Some(exe) = ctx.current_exe else {
+        writeln!(
+            stdout,
+            "Unable to locate the running ghostless binary. Upgrade it with its package manager, \
+             then run `ghostless install-skills --force`."
+        )?;
+        return Ok(1);
+    };
+
+    match classify_install_kind(exe, ctx.home_dir, ctx.target_os) {
+        InstallKind::LinuxTarball { binary_path } => {
+            let config = TarballUpdateConfig {
+                current_version: ctx.current_version,
+                target_binary: &binary_path,
+                arch: ctx.target_arch,
+                manifest_url: ctx.manifest_url,
+                public_key: ctx.public_key,
+            };
+            match perform_tarball_update(&config, http) {
+                Ok(UpdateOutcome::UpToDate {
+                    current_version, ..
+                }) => {
+                    writeln!(
+                        stdout,
+                        "ghostless is already up to date ({current_version})."
+                    )?;
+                    Ok(0)
+                }
+                Ok(UpdateOutcome::Updated {
+                    from_version,
+                    to_version,
+                    target_binary,
+                }) => {
+                    writeln!(
+                        stdout,
+                        "Updated ghostless {from_version} -> {to_version} at {}",
+                        target_binary.display()
+                    )?;
+                    let relink_code = runner.run_status(
+                        &target_binary,
+                        &[
+                            "install-skills".to_string(),
+                            "--force".to_string(),
+                            "--agent".to_string(),
+                            agent.to_string(),
+                        ],
+                        &[("GHOSTLESS_JUST_UPDATED", "1")],
+                    )?;
+                    Ok(relink_code)
+                }
+                Err(UpdaterError::PlaceholderPublicKey) => {
+                    writeln!(
+                        stderr,
+                        "ghostless update: {}",
+                        UpdaterError::PlaceholderPublicKey
+                    )?;
+                    Ok(1)
+                }
+                Err(err) => Err(CoreError::project(err.to_string())),
+            }
+        }
+        InstallKind::Homebrew => {
+            writeln!(
+                stdout,
+                "This CLI is managed by Homebrew. Upgrade it with `brew upgrade ghostless`, \
+                 then run `ghostless install-skills --force`."
+            )?;
+            Ok(1)
+        }
+        InstallKind::MacOsAppBundle => {
+            writeln!(
+                stdout,
+                "This CLI is part of Ghostless.app. Update through the Ghostless app \
+                 (or Homebrew if installed via brew), then run `ghostless install-skills --force`."
+            )?;
+            Ok(1)
+        }
+        InstallKind::SystemPackage => {
+            writeln!(
+                stdout,
+                "This CLI is managed by a system package manager. Upgrade it with your package \
+                 manager, then run `ghostless install-skills --force`."
+            )?;
+            Ok(1)
+        }
+        InstallKind::CargoInstall => {
+            writeln!(
+                stdout,
+                "This CLI was installed via Cargo. Upgrade it with your package manager or \
+                 `cargo`, then run `ghostless install-skills --force`."
+            )?;
+            Ok(1)
+        }
+        InstallKind::Unsupported => {
+            writeln!(
+                stdout,
+                "This CLI was not installed from a self-updating Linux tarball or npm. \
+                 Upgrade it with its package manager, then run `ghostless install-skills --force`."
+            )?;
+            Ok(1)
+        }
+    }
+}
+
+#[cfg(test)]
+fn update_with_runner(
+    agent: &str,
+    runner: &dyn CommandRunner,
+    stdout: &mut dyn Write,
+    stderr: &mut dyn Write,
+) -> Result<i32, CoreError> {
+    let root = require_suite_root()?;
+    update_suite_install(&root, agent, runner, stdout, stderr)
 }
 
 fn parse_maintenance_args<T: Parser + CommandFactory>(
@@ -2206,6 +2454,364 @@ mod tests {
         assert!(reset_text.contains("Reset complete (3 skill paths removed)."));
         for &skill in SKILLS {
             assert!(!cursor_skills.join(skill).exists());
+        }
+    }
+
+    struct StubHttp {
+        responses: HashMap<String, Result<Vec<u8>, String>>,
+        requested: RefCell<Vec<String>>,
+    }
+
+    impl StubHttp {
+        fn new(entries: Vec<(&str, Result<Vec<u8>, &str>)>) -> Self {
+            Self {
+                responses: entries
+                    .into_iter()
+                    .map(|(k, v)| (k.to_string(), v.map_err(str::to_string)))
+                    .collect(),
+                requested: RefCell::new(Vec::new()),
+            }
+        }
+
+        fn requested_urls(&self) -> Vec<String> {
+            self.requested.borrow().clone()
+        }
+    }
+
+    impl HttpClient for StubHttp {
+        fn get(&self, url: &str) -> Result<Vec<u8>, UpdaterError> {
+            self.requested.borrow_mut().push(url.to_string());
+            match self.responses.get(url) {
+                Some(Ok(bytes)) => Ok(bytes.clone()),
+                Some(Err(msg)) => Err(UpdaterError::Http {
+                    url: url.to_string(),
+                    message: msg.clone(),
+                }),
+                None => Err(UpdaterError::Http {
+                    url: url.to_string(),
+                    message: "404 Not Found".to_string(),
+                }),
+            }
+        }
+    }
+
+    fn load_test_only_minisign_fixture() -> (String, minisign::PublicKey, minisign::SecretKey) {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+        use minisign::{PublicKeyBox, SecretKeyBox};
+
+        let dir =
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("../../tests/fixtures/minisign-test-only");
+        let pub_raw = fs::read_to_string(dir.join("test-only.pub")).unwrap();
+        let sec_raw = fs::read_to_string(dir.join("test-only.key")).unwrap();
+        let pk = PublicKeyBox::from_string(&pub_raw)
+            .unwrap()
+            .into_public_key()
+            .unwrap();
+        let sk = SecretKeyBox::from_string(&sec_raw)
+            .unwrap()
+            .into_unencrypted_secret_key()
+            .unwrap();
+        let tauri_pubkey_b64 = BASE64_STANDARD.encode(pub_raw.as_bytes());
+        (tauri_pubkey_b64, pk, sk)
+    }
+
+    fn build_signed_test_tarball(
+        pk: &minisign::PublicKey,
+        sk: &minisign::SecretKey,
+        version_str: &str,
+        binary_bytes: &[u8],
+    ) -> (Vec<u8>, String) {
+        use base64::Engine as _;
+        use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
+        use flate2::Compression;
+        use flate2::write::GzEncoder;
+
+        let encoder = GzEncoder::new(Vec::new(), Compression::default());
+        let mut builder = tar::Builder::new(encoder);
+        let top = format!("ghostless-{version_str}-linux-x86_64");
+        let mut bin_hdr = tar::Header::new_gnu();
+        bin_hdr.set_size(binary_bytes.len() as u64);
+        bin_hdr.set_mode(0o755);
+        bin_hdr.set_cksum();
+        builder
+            .append_data(&mut bin_hdr, format!("{top}/ghostless"), binary_bytes)
+            .unwrap();
+        let lic = b"MIT License\n";
+        let mut lic_hdr = tar::Header::new_gnu();
+        lic_hdr.set_size(lic.len() as u64);
+        lic_hdr.set_mode(0o644);
+        lic_hdr.set_cksum();
+        builder
+            .append_data(&mut lic_hdr, format!("{top}/LICENSE"), &lic[..])
+            .unwrap();
+        let archive = builder.into_inner().unwrap().finish().unwrap();
+
+        let trusted = format!(
+            "timestamp:1765300000\tfile:ghostless-{version_str}-linux-x86_64.tar.gz\tversion:{version_str}"
+        );
+        let sig_box = minisign::sign(
+            Some(pk),
+            sk,
+            Cursor::new(&archive),
+            Some(&trusted),
+            Some("signature from TEST-ONLY minisign secret key"),
+        )
+        .unwrap();
+        let sig_b64 = BASE64_STANDARD.encode(sig_box.to_string().as_bytes());
+        (archive, sig_b64)
+    }
+
+    #[test]
+    fn classify_install_kind_distinguishes_linux_tarball_and_managed_packages() {
+        let home = Path::new("/home/frank");
+
+        assert_eq!(
+            classify_install_kind(Path::new("/home/frank/.local/bin/ghostless"), home, "linux"),
+            InstallKind::LinuxTarball {
+                binary_path: PathBuf::from("/home/frank/.local/bin/ghostless"),
+            }
+        );
+        assert_eq!(
+            classify_install_kind(Path::new("/home/frank/bin/ghostless"), home, "linux"),
+            InstallKind::LinuxTarball {
+                binary_path: PathBuf::from("/home/frank/bin/ghostless"),
+            }
+        );
+        assert_eq!(
+            classify_install_kind(Path::new("/usr/bin/ghostless"), home, "linux"),
+            InstallKind::SystemPackage
+        );
+        assert_eq!(
+            classify_install_kind(
+                Path::new("/home/linuxbrew/.linuxbrew/Cellar/ghostless/0.1.0/bin/ghostless"),
+                home,
+                "linux"
+            ),
+            InstallKind::Homebrew
+        );
+        assert_eq!(
+            classify_install_kind(
+                Path::new("/opt/homebrew/Cellar/ghostless/0.1.0/bin/ghostless"),
+                Path::new("/Users/frank"),
+                "macos"
+            ),
+            InstallKind::Homebrew
+        );
+        assert_eq!(
+            classify_install_kind(
+                Path::new("/Applications/Ghostless.app/Contents/MacOS/ghostless"),
+                Path::new("/Users/frank"),
+                "macos"
+            ),
+            InstallKind::MacOsAppBundle
+        );
+        assert_eq!(
+            classify_install_kind(Path::new("/home/frank/.cargo/bin/ghostless"), home, "linux"),
+            InstallKind::CargoInstall
+        );
+        assert_eq!(
+            classify_install_kind(
+                Path::new("/Users/frank/.local/bin/ghostless"),
+                Path::new("/Users/frank"),
+                "macos"
+            ),
+            InstallKind::Unsupported
+        );
+    }
+
+    #[test]
+    fn update_tarball_refuses_placeholder_key_with_clear_message_and_no_http() {
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path();
+        let bin = home.join(".local/bin/ghostless");
+        fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        fs::write(&bin, b"old-binary").unwrap();
+
+        let ctx = UpdateContext {
+            suite_root: None,
+            current_exe: Some(&bin),
+            home_dir: home,
+            target_os: "linux",
+            target_arch: "x86_64",
+            current_version: "0.1.0",
+            manifest_url: DEFAULT_LATEST_JSON_URL,
+            public_key: EMBEDDED_UPDATER_PUBLIC_KEY,
+        };
+        let runner = StubRunner::new(&[], vec![]);
+        let http = StubHttp::new(vec![]);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+
+        let code = update_with_context("auto", &ctx, &runner, &http, &mut out, &mut err).unwrap();
+        assert_eq!(code, 1);
+        let stderr = String::from_utf8(err).unwrap();
+        assert!(stderr.contains("PLACEHOLDER"));
+        assert!(http.requested_urls().is_empty());
+        assert!(runner.recorded_calls().is_empty());
+        assert_eq!(fs::read(&bin).unwrap(), b"old-binary");
+    }
+
+    #[test]
+    fn update_tarball_install_verifies_replaces_and_refreshes_skills() {
+        use ghostless_core::updater::{
+            LINUX_X86_64_TARBALL_PLATFORM, LatestManifest, ReleasePlatform,
+        };
+
+        let (tauri_pubkey, pk, sk) = load_test_only_minisign_fixture();
+        let tmp = TempDir::new().unwrap();
+        let home = tmp.path();
+        let bin = home.join(".local/bin/ghostless");
+        fs::create_dir_all(bin.parent().unwrap()).unwrap();
+        fs::write(&bin, b"#!/bin/sh\necho old\n").unwrap();
+
+        let new_bin = b"#!/bin/sh\necho updated-0.2.0\n";
+        let (archive, sig_b64) = build_signed_test_tarball(&pk, &sk, "0.2.0", new_bin);
+
+        let manifest_url = "https://releases.example.test/latest.json";
+        let tarball_url =
+            "https://releases.example.test/v0.2.0/ghostless-0.2.0-linux-x86_64.tar.gz";
+        let mut platforms = BTreeMap::new();
+        platforms.insert(
+            LINUX_X86_64_TARBALL_PLATFORM.to_string(),
+            ReleasePlatform {
+                signature: sig_b64,
+                url: tarball_url.to_string(),
+            },
+        );
+        let manifest = LatestManifest {
+            version: "0.2.0".to_string(),
+            notes: Some("Tarball update".to_string()),
+            pub_date: Some("2026-12-09T00:00:00Z".to_string()),
+            platforms,
+        };
+        let manifest_bytes = manifest.to_json_pretty().unwrap().into_bytes();
+
+        let ctx = UpdateContext {
+            suite_root: None,
+            current_exe: Some(&bin),
+            home_dir: home,
+            target_os: "linux",
+            target_arch: "x86_64",
+            current_version: "0.1.0",
+            manifest_url,
+            public_key: &tauri_pubkey,
+        };
+        let runner = StubRunner::new(&[], vec![0]);
+        let http = StubHttp::new(vec![
+            (manifest_url, Ok(manifest_bytes.clone())),
+            (tarball_url, Ok(archive)),
+        ]);
+        let mut out = Vec::new();
+        let mut err = Vec::new();
+
+        let code = update_with_context("cursor", &ctx, &runner, &http, &mut out, &mut err).unwrap();
+        assert_eq!(code, 0);
+        assert!(err.is_empty());
+        let stdout = String::from_utf8(out).unwrap();
+        assert!(stdout.contains("Updated ghostless 0.1.0 -> 0.2.0"));
+        assert_eq!(fs::read(&bin).unwrap(), new_bin);
+        assert_eq!(http.requested_urls(), vec![manifest_url, tarball_url]);
+
+        let calls = runner.recorded_calls();
+        assert_eq!(calls.len(), 1);
+        assert_eq!(calls[0].0, bin);
+        assert_eq!(
+            calls[0].1,
+            vec!["install-skills", "--force", "--agent", "cursor"]
+        );
+        assert_eq!(
+            calls[0].2,
+            vec![("GHOSTLESS_JUST_UPDATED".to_string(), "1".to_string())]
+        );
+
+        // Already up-to-date skips tarball download and skill refresh.
+        let up_to_date_ctx = UpdateContext {
+            current_version: "0.2.0",
+            ..ctx
+        };
+        let runner2 = StubRunner::new(&[], vec![]);
+        let http2 = StubHttp::new(vec![(manifest_url, Ok(manifest_bytes))]);
+        let mut out2 = Vec::new();
+        let mut err2 = Vec::new();
+        assert_eq!(
+            update_with_context(
+                "cursor",
+                &up_to_date_ctx,
+                &runner2,
+                &http2,
+                &mut out2,
+                &mut err2
+            )
+            .unwrap(),
+            0
+        );
+        assert!(
+            String::from_utf8(out2)
+                .unwrap()
+                .contains("already up to date (0.2.0)")
+        );
+        assert_eq!(http2.requested_urls(), vec![manifest_url]);
+        assert!(runner2.recorded_calls().is_empty());
+    }
+
+    #[test]
+    fn update_managed_package_installs_keep_guidance_without_http() {
+        let cases = [
+            (
+                Path::new("/opt/homebrew/Cellar/ghostless/0.1.0/bin/ghostless"),
+                Path::new("/Users/frank"),
+                "macos",
+                "brew upgrade ghostless",
+            ),
+            (
+                Path::new("/Applications/Ghostless.app/Contents/MacOS/ghostless"),
+                Path::new("/Users/frank"),
+                "macos",
+                "Ghostless.app",
+            ),
+            (
+                Path::new("/usr/bin/ghostless"),
+                Path::new("/home/frank"),
+                "linux",
+                "system package manager",
+            ),
+            (
+                Path::new("/home/frank/.cargo/bin/ghostless"),
+                Path::new("/home/frank"),
+                "linux",
+                "Cargo",
+            ),
+        ];
+
+        for (exe, home, os, expected) in cases {
+            let ctx = UpdateContext {
+                suite_root: None,
+                current_exe: Some(exe),
+                home_dir: home,
+                target_os: os,
+                target_arch: "x86_64",
+                current_version: "0.1.0",
+                manifest_url: DEFAULT_LATEST_JSON_URL,
+                public_key: EMBEDDED_UPDATER_PUBLIC_KEY,
+            };
+            let runner = StubRunner::new(&[], vec![]);
+            let http = StubHttp::new(vec![]);
+            let mut out = Vec::new();
+            let mut err = Vec::new();
+
+            let code =
+                update_with_context("auto", &ctx, &runner, &http, &mut out, &mut err).unwrap();
+            assert_eq!(code, 1, "expected exit 1 for {}", exe.display());
+            let stdout = String::from_utf8(out).unwrap();
+            assert!(
+                stdout.contains(expected),
+                "expected {expected:?} in guidance for {}: got {stdout:?}",
+                exe.display()
+            );
+            assert!(stdout.contains("ghostless install-skills --force"));
+            assert!(http.requested_urls().is_empty());
+            assert!(runner.recorded_calls().is_empty());
         }
     }
 }

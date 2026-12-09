@@ -56,6 +56,26 @@ The first publish of a new package cannot use a stage-only token.
 
 `pyproject.toml` builds a wheel of the Python package (`pip install build && python -m build`). The wheel's console script runs the voice commands (`init`, `build`, `judge`, `learn`, `export`). `ghostless doctor` exits 0 on a wheel install and reports `Install: python-wheel`, while skill commands (`install-skills`, `routing`, `reset`) require the npm package or a Git checkout. The npm package includes skills and the supported installer. There is no PyPI publish workflow, so a tag cannot upload a package that was never claimed on PyPI. PyPI wheel distribution is slated for retirement after Step 1 ([docs/TAURI_PLAN.md](TAURI_PLAN.md) §9).
 
+## Linux home-folder tarball and shared `latest.json`
+
+For Linux home-folder installs (`~/.local/bin/ghostless`), `scripts/build_linux_tarball.sh` packages the standalone binary, agent skills, and `LICENSE` into `dist/ghostless-<version>-linux-x86_64.tar.gz` (`ghostless-<version>-linux-x86_64/{ghostless,LICENSE,skills/*/SKILL.md}`):
+
+```bash
+./scripts/build_linux_tarball.sh --build --target linux-x86_64
+```
+
+To emit or merge the shared `latest.json` manifest (compatible with both macOS `tauri-plugin-updater` and Linux `ghostless update`, storing `linux-x86_64-tarball` alongside `darwin-*` platform entries):
+
+```bash
+./scripts/build_linux_tarball.sh --manifest-only \
+  --version 0.1.0 \
+  --target linux-x86_64 \
+  --manifest dist/latest.json \
+  --signature-file dist/ghostless-0.1.0-linux-x86_64.tar.gz.sig
+```
+
+When `--signature` / `--signature-file` is omitted (no signing secrets configured), the script skips signing cleanly and records `PLACEHOLDER_UNSIGNED`. `ghostless update` verifies downloaded tarballs with `minisign-verify` against `EMBEDDED_UPDATER_PUBLIC_KEY` (requiring a matching `version:` in the minisign trusted comment) and atomically replaces the binary via sibling temp file + `rename(2)`; until a real minisign public key replaces the `PLACEHOLDER` constant in `crates/core/src/updater.rs`, tarball self-updates refuse safely before making any network request. Managed-package installs (Homebrew, `Ghostless.app`, AUR/distro packages, Cargo, npm) continue to print package-manager upgrade guidance.
+
 ## What the release check looks at
 
 Installed copies call `https://api.github.com/repos/hirefrank/ghostless/releases/latest` at most once a day. They compare `tag_name` to the local version. No corpus is sent. Until the first GitHub release exists, that request 404s and the CLI continues.

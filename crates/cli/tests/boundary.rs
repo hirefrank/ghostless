@@ -480,19 +480,21 @@ fn tauri_shell_scaffold_invariants() {
         "src-tauri/src/main.rs must wire tauri::generate_handler!"
     );
 
-    // 4b. Workspace Cargo.toml pins exact notify version (`=8.x.y`).
+    // 4b. Workspace Cargo.toml pins exact notify & updater crate versions.
     let root_manifest =
         fs::read_to_string(repo_root.join("Cargo.toml")).expect("read root Cargo.toml");
     let root_doc: toml::Table = toml::from_str(&root_manifest).expect("parse root Cargo.toml");
-    let notify_spec = &root_doc["workspace"]["dependencies"]["notify"];
-    let notify_ver = notify_spec
-        .as_str()
-        .or_else(|| notify_spec.as_table().and_then(|t| t["version"].as_str()))
-        .expect("workspace notify dependency must exist");
-    assert!(
-        notify_ver.starts_with('='),
-        "notify dependency must be exact-pinned, got {notify_ver}"
-    );
+    for exact_dep in ["notify", "minisign-verify", "base64", "flate2", "tar"] {
+        let spec = &root_doc["workspace"]["dependencies"][exact_dep];
+        let ver = spec
+            .as_str()
+            .or_else(|| spec.as_table().and_then(|t| t["version"].as_str()))
+            .unwrap_or_else(|| panic!("workspace {exact_dep} dependency must exist"));
+        assert!(
+            ver.starts_with('='),
+            "{exact_dep} dependency must be exact-pinned, got {ver}"
+        );
+    }
 
     // 5. .github/workflows/app.yml builds ghostless-app on Ubuntu & macOS with display-free smoke.
     let workflow = fs::read_to_string(repo_root.join(".github/workflows/app.yml"))

@@ -22,6 +22,7 @@ pub mod stats;
 pub mod tells;
 pub mod text;
 pub mod updatecheck;
+pub mod updater;
 
 pub use error::CoreError;
 
