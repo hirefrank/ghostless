@@ -11,8 +11,8 @@ export GHOSTLESS_REQUIRE_DEV_TESTS=1
 python3 -m ruff check lib tests
 python3 -m ruff format --check lib tests
 python3 -m mypy lib/ghostless tests
-shellcheck bin/ghostless setup tests/run.sh
-bash -n bin/ghostless setup tests/run.sh
+shellcheck bin/ghostless setup tests/run.sh scripts/stage_native.sh
+bash -n bin/ghostless setup tests/run.sh scripts/stage_native.sh
 node --check bin/ghostless.cjs tests/run.cjs
 python3 -m coverage run -m unittest discover -s tests -p 'test_*.py'
 python3 -m coverage report --include='lib/ghostless/*' --fail-under=90

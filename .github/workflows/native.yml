@@ -1,0 +1,126 @@
+name: Native npm package
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build ghostless-cmd (${{ matrix.platform }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: linux-x64
+            os: ubuntu-latest
+            target: x86_64-unknown-linux-gnu
+          - platform: darwin-arm64
+            os: macos-latest
+            target: aarch64-apple-darwin
+          - platform: darwin-x64
+            os: macos-latest
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+      - name: Add Rust target (${{ matrix.target }})
+        run: rustup target add ${{ matrix.target }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: native-${{ matrix.platform }}
+      - name: Build release binary
+        run: cargo build --locked --release -p ghostless-cmd --target ${{ matrix.target }}
+      - name: Verify built binary
+        shell: bash
+        run: |
+          bin="target/${{ matrix.target }}/release/ghostless"
+          test -f "$bin" && test -x "$bin"
+          file "$bin"
+      - name: Upload native binary artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghostless-bin-${{ matrix.platform }}
+          path: target/${{ matrix.target }}/release/ghostless
+          if-no-files-found: error
+
+  pack:
+    name: Stage binaries and pack npm tarball
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Download linux-x64 binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ghostless-bin-linux-x64
+          path: ${{ runner.temp }}/native-bins/linux-x64
+      - name: Download darwin-arm64 binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ghostless-bin-darwin-arm64
+          path: ${{ runner.temp }}/native-bins/darwin-arm64
+      - name: Download darwin-x64 binary
+        uses: actions/download-artifact@v7
+        with:
+          name: ghostless-bin-darwin-x64
+          path: ${{ runner.temp }}/native-bins/darwin-x64
+      - name: Stage native binaries into native/<os>-<arch>/
+        shell: bash
+        run: |
+          for platform in linux-x64 darwin-arm64 darwin-x64; do
+            ./scripts/stage_native.sh \
+              --target "$platform" \
+              --binary "${RUNNER_TEMP}/native-bins/${platform}/ghostless"
+          done
+      - name: Pack npm tarball and verify staged entries
+        shell: bash
+        run: |
+          mkdir -p "${RUNNER_TEMP}/pack"
+          npm pack --pack-destination "${RUNNER_TEMP}/pack"
+          tarball="$(ls -1 "${RUNNER_TEMP}"/pack/*.tgz | head -n 1)"
+          test -f "$tarball"
+          for platform in linux-x64 darwin-arm64 darwin-x64; do
+            tar -tzf "$tarball" | grep -Fx "package/native/${platform}/ghostless"
+          done
+      - name: Upload packed npm tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: ghostless-npm-tarball
+          path: ${{ runner.temp }}/pack/*.tgz
+          if-no-files-found: error
+
+  smoke:
+    name: Smoke-test native npm tarball (${{ matrix.os }})
+    needs: pack
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Download packed npm tarball
+        uses: actions/download-artifact@v7
+        with:
+          name: ghostless-npm-tarball
+          path: ${{ runner.temp }}/pack
+      - name: Install and smoke-test native tarball
+        shell: bash
+        run: |
+          tarball="$(ls -1 "${RUNNER_TEMP}"/pack/*.tgz | head -n 1)"
+          test -f "$tarball"
+          python tests/smoke_package.py --tarball "$tarball" --require-native
