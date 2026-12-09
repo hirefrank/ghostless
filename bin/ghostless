@@ -8,7 +8,50 @@ while [[ -L "$_SOURCE" ]]; do
 done
 ROOT="$(cd -P "$(dirname "$_SOURCE")/.." && pwd)"
 unset _SOURCE _DIR
-export GHOSTLESS_SUITE="$ROOT" PYTHONPATH="$ROOT/lib${PYTHONPATH:+:$PYTHONPATH}" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
+export GHOSTLESS_SUITE="$ROOT"
+
+if [[ "${GHOSTLESS_ENGINE:-}" != "python" ]]; then
+  if [[ -n "${GHOSTLESS_BIN:-}" ]]; then
+    if [[ "$GHOSTLESS_BIN" == */* ]]; then
+      [[ -f "$GHOSTLESS_BIN" && -x "$GHOSTLESS_BIN" ]] || {
+        echo "ghostless: GHOSTLESS_BIN is not an executable file: $GHOSTLESS_BIN" >&2
+        exit 1
+      }
+    else
+      command -v "$GHOSTLESS_BIN" >/dev/null 2>&1 || {
+        echo "ghostless: GHOSTLESS_BIN not found: $GHOSTLESS_BIN" >&2
+        exit 1
+      }
+    fi
+    exec "$GHOSTLESS_BIN" "$@"
+  fi
+
+  _os=""
+  case "$(uname -s)" in
+    Darwin) _os="darwin" ;;
+    Linux) _os="linux" ;;
+  esac
+  _arch=""
+  case "$(uname -m)" in
+    x86_64|amd64) _arch="x64" ;;
+    arm64|aarch64) _arch="arm64" ;;
+  esac
+  _native=""
+  if [[ -n "$_os" && -n "$_arch" && -f "$ROOT/native/${_os}-${_arch}/ghostless" && -x "$ROOT/native/${_os}-${_arch}/ghostless" ]]; then
+    _native="$ROOT/native/${_os}-${_arch}/ghostless"
+  elif [[ -n "$_os" && -f "$ROOT/target/release/ghostless" && -x "$ROOT/target/release/ghostless" ]]; then
+    _native="$ROOT/target/release/ghostless"
+  elif [[ -n "$_os" && -f "$ROOT/target/debug/ghostless" && -x "$ROOT/target/debug/ghostless" ]]; then
+    _native="$ROOT/target/debug/ghostless"
+  fi
+  unset _os _arch
+  if [[ -n "$_native" ]]; then
+    exec "$_native" "$@"
+  fi
+  unset _native
+fi
+
+export PYTHONPATH="$ROOT/lib${PYTHONPATH:+:$PYTHONPATH}" PYTHONUTF8=1 PYTHONIOENCODING=utf-8
 PY="${GHOSTLESS_PYTHON:-}"
 if [[ -z "$PY" ]]; then
   for _cand in python3 python; do
