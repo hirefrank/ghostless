@@ -347,6 +347,31 @@ describe("Typed IPC client", () => {
       index: 1,
     });
 
+    await client.loadEditorState();
+    expect(invoker).toHaveBeenLastCalledWith("load_editor_state");
+
+    await client.updateUiPrefs({
+      theme: "paper",
+      font_family: "serif",
+      font_size: 18.5,
+      measure: "wide",
+      spellcheck: true,
+    });
+    expect(invoker).toHaveBeenLastCalledWith("update_ui_prefs", {
+      patch: {
+        theme: "paper",
+        font_family: "serif",
+        font_size: 18.5,
+        measure: "wide",
+        spellcheck: true,
+      },
+    });
+
+    await client.recordWorkspace({ path: "/w" });
+    expect(invoker).toHaveBeenLastCalledWith("record_workspace", {
+      path: "/w",
+    });
+
     const received: StudioEvent[] = [];
     const unlisten = await client.onStudioEvent((ev) => received.push(ev));
     expect(subscribe).toHaveBeenCalledWith(STUDIO_EVENTS.event, expect.any(Function));

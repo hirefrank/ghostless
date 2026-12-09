@@ -13,6 +13,7 @@ pub mod error;
 pub mod fs_policy;
 pub mod hunks;
 pub mod judge;
+pub mod prefs;
 pub mod recovery;
 pub mod runtime;
 pub mod search;
@@ -46,6 +47,13 @@ pub use hunks::{
 pub use judge::{
     NEEDS_BUILD_ERROR, StatsCache, StudioJudgeReport, StudioJudgeResponse, build_voice_project,
     build_voice_with_cache, judge_text, judge_text_with_cache,
+};
+pub use prefs::{
+    DEFAULT_FONT_SIZE, DEFAULT_INSPECTOR_WIDTH, DEFAULT_SIDEBAR_WIDTH, EDITOR_STATE_FILENAME,
+    EditorStateStore, FontChoice, MAX_FONT_SIZE, MAX_RECENT_WORKSPACES, MIN_FONT_SIZE,
+    MeasurePreset, SessionLink, ThemeMode, UiPrefs, UiPrefsPatch, default_state_path,
+    load_editor_state, load_editor_state_from, record_workspace_at, save_editor_state,
+    save_editor_state_to, update_ui_prefs_at,
 };
 pub use recovery::{
     RecoveryEntry, SessionRecovery, clear_recovery, default_lock_dir, default_recovery_dir,

@@ -1,5 +1,16 @@
 import { invoke } from "@tauri-apps/api/core";
 import { listen, type UnlistenFn } from "@tauri-apps/api/event";
+import type { EditorStateStore, UiPrefsPatch } from "./prefs.ts";
+
+export type {
+  EditorStateStore,
+  FontChoice,
+  MeasurePreset,
+  SessionLink,
+  ThemeMode,
+  UiPrefs,
+  UiPrefsPatch,
+} from "./prefs.ts";
 
 /**
  * Rust Tauri IPC command names mirroring `crates/studio` (workspace/file,
@@ -27,6 +38,9 @@ export const IPC_COMMANDS = {
   cancelWorkspaceSearch: "cancel_workspace_search",
   diffHunks: "diff_hunks",
   revertHunk: "revert_hunk",
+  loadEditorState: "load_editor_state",
+  updateUiPrefs: "update_ui_prefs",
+  recordWorkspace: "record_workspace",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -693,6 +707,9 @@ export interface IpcClient {
   cancelWorkspaceSearch(): Promise<number>;
   diffHunks(params: DiffHunksParams): Promise<DiffHunksResult>;
   revertHunk(params: RevertHunkParams): Promise<RevertHunkResult>;
+  loadEditorState(): Promise<EditorStateStore>;
+  updateUiPrefs(patch: UiPrefsPatch): Promise<EditorStateStore>;
+  recordWorkspace(params: { readonly path: string }): Promise<EditorStateStore>;
   onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
   onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
@@ -881,6 +898,32 @@ export function createIpcClient(
         after: params.after,
         index: params.index,
       }) as Promise<RevertHunkResult>;
+    },
+    loadEditorState() {
+      return invoker(IPC_COMMANDS.loadEditorState) as Promise<EditorStateStore>;
+    },
+    updateUiPrefs(patch) {
+      return invoker(IPC_COMMANDS.updateUiPrefs, {
+        patch: compactRecord({
+          sidebar_open: patch.sidebar_open,
+          sidebar_width: patch.sidebar_width,
+          inspector_open: patch.inspector_open,
+          inspector_width: patch.inspector_width,
+          autosave_workspace_files: patch.autosave_workspace_files,
+          theme: patch.theme,
+          font_family: patch.font_family,
+          font_size: patch.font_size,
+          measure: patch.measure,
+          show_all_files: patch.show_all_files,
+          voice_lens: patch.voice_lens,
+          spellcheck: patch.spellcheck,
+        }),
+      }) as Promise<EditorStateStore>;
+    },
+    recordWorkspace(params) {
+      return invoker(IPC_COMMANDS.recordWorkspace, {
+        path: params.path,
+      }) as Promise<EditorStateStore>;
     },
     onStudioEvent(handler) {
       return subscribe(STUDIO_EVENTS.event, (payload) => {

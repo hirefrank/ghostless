@@ -1070,3 +1070,123 @@ fn diff_hunks_and_revert_hunk_round_trip_json() {
     let err_json = serde_json::to_value(&err).unwrap();
     assert_eq!(err_json["code"], "invalidInput");
 }
+
+#[test]
+fn studio_service_persists_rune_compatible_editor_state_and_serializes_concurrent_updates() {
+    use ghostless_studio::{FontChoice, MeasurePreset, ThemeMode, UiPrefsPatch};
+    use std::sync::{Arc, Barrier};
+    use std::thread;
+
+    let tmp = TempDir::new().unwrap();
+    let recovery_dir = tmp.path().join("recovery");
+    let lock_dir = tmp.path().join("locks");
+    let state_path = tmp.path().join("editor-state.json");
+    let ws_a = tmp.path().join("writing-a");
+    let ws_b = tmp.path().join("writing-b");
+    fs::create_dir_all(&ws_a).unwrap();
+    fs::create_dir_all(&ws_b).unwrap();
+
+    // Seed with a Rune-formatted editor-state.json file containing session links and open files.
+    fs::write(
+        &state_path,
+        serde_json::to_string_pretty(&serde_json::json!({
+            "recent_workspaces": [ws_a.to_string_lossy()],
+            "last_workspace": ws_a.to_string_lossy(),
+            "last_open_files": {
+                ws_a.to_string_lossy().to_string(): ["drafts/intro.md"]
+            },
+            "session_links": {
+                "/v::2026-12-09-s": {
+                    "workspace_file": ws_a.join("drafts/intro.md").to_string_lossy(),
+                    "last_synced_sha256": "abc123"
+                }
+            },
+            "ui": {
+                "sidebar_open": true,
+                "sidebar_width": 250.0,
+                "inspector_open": true,
+                "inspector_width": 310.0,
+                "autosave_workspace_files": true,
+                "theme": "paper",
+                "font_family": "serif",
+                "font_size": 18.0,
+                "measure": "wide",
+                "show_all_files": false,
+                "voice_lens": true,
+                "spellcheck": false
+            }
+        }))
+        .unwrap()
+            + "\n",
+    )
+    .unwrap();
+
+    let service = Arc::new(StudioService::start_with_paths(
+        recovery_dir,
+        lock_dir,
+        state_path.clone(),
+        Arc::new(|_| {}),
+    ));
+
+    let loaded = service.load_editor_state();
+    assert_eq!(loaded.ui.theme, ThemeMode::Paper);
+    assert_eq!(loaded.ui.font_family, FontChoice::Serif);
+    assert_eq!(loaded.ui.font_size, 18.0);
+    assert_eq!(loaded.ui.measure, MeasurePreset::Wide);
+    assert!(loaded.ui.voice_lens);
+
+    // Concurrent UI preference updates on distinct fields must not clobber each other.
+    let barrier = Arc::new(Barrier::new(3));
+    let s1 = Arc::clone(&service);
+    let b1 = Arc::clone(&barrier);
+    let t1 = thread::spawn(move || {
+        b1.wait();
+        s1.update_ui_prefs(&UiPrefsPatch {
+            theme: Some(ThemeMode::Dark),
+            ..UiPrefsPatch::default()
+        })
+        .unwrap();
+    });
+
+    let s2 = Arc::clone(&service);
+    let b2 = Arc::clone(&barrier);
+    let t2 = thread::spawn(move || {
+        b2.wait();
+        s2.update_ui_prefs(&UiPrefsPatch {
+            font_family: Some(FontChoice::Mono),
+            spellcheck: Some(true),
+            ..UiPrefsPatch::default()
+        })
+        .unwrap();
+    });
+
+    let s3 = Arc::clone(&service);
+    let b3 = Arc::clone(&barrier);
+    let ws_b_clone = ws_b.clone();
+    let t3 = thread::spawn(move || {
+        b3.wait();
+        s3.record_workspace(&ws_b_clone).unwrap();
+    });
+
+    t1.join().unwrap();
+    t2.join().unwrap();
+    t3.join().unwrap();
+
+    let final_state = service.load_editor_state();
+    assert_eq!(final_state.ui.theme, ThemeMode::Dark);
+    assert_eq!(final_state.ui.font_family, FontChoice::Mono);
+    assert!(final_state.ui.spellcheck);
+    assert_eq!(final_state.ui.measure, MeasurePreset::Wide);
+    assert_eq!(
+        final_state.last_workspace,
+        Some(ws_b.canonicalize().unwrap())
+    );
+    assert_eq!(
+        final_state.session_links["/v::2026-12-09-s"].last_synced_sha256,
+        "abc123"
+    );
+    assert_eq!(
+        final_state.last_open_files[ws_a.to_string_lossy().as_ref()],
+        vec!["drafts/intro.md".to_string()]
+    );
+}

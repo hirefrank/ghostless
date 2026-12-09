@@ -39,6 +39,7 @@ export interface MarkdownEditorOptions {
   parent: HTMLElement;
   doc?: string;
   readOnly?: boolean;
+  spellcheck?: boolean;
   placeholderText?: string;
   placeholderToken?: string;
   ariaLabel?: string;
@@ -52,6 +53,7 @@ export interface MarkdownEditorHandle {
   getValue(): string;
   setValue(doc: string, options?: { readonly isolateUndo?: boolean }): void;
   setReadOnly(readOnly: boolean): void;
+  setSpellcheck(enabled: boolean): void;
   setVoiceLens(input: VoiceLensInput): void;
   selectRange(from: number, to: number): boolean;
   getCursor(): CursorPosition;
@@ -84,6 +86,14 @@ export function createMarkdownEditor(
   options: MarkdownEditorOptions,
 ): MarkdownEditorHandle {
   const readOnlyCompartment = new Compartment();
+  const spellcheckCompartment = new Compartment();
+  const ariaLabel = options.ariaLabel ?? "Markdown editor";
+
+  const contentAttributesFor = (spellcheck: boolean) =>
+    EditorView.contentAttributes.of({
+      "aria-label": ariaLabel,
+      spellcheck: spellcheck ? "true" : "false",
+    });
 
   const extensions = [
     history(),
@@ -104,10 +114,7 @@ export function createMarkdownEditor(
     ),
     keymap.of([...defaultKeymap, ...historyKeymap]),
     readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly ?? false)),
-    EditorView.contentAttributes.of({
-      "aria-label": options.ariaLabel ?? "Markdown editor",
-      spellcheck: "true",
-    }),
+    spellcheckCompartment.of(contentAttributesFor(options.spellcheck ?? false)),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         options.onChange?.(update.state.doc.toString());
@@ -152,6 +159,11 @@ export function createMarkdownEditor(
     setReadOnly(readOnly: boolean) {
       view.dispatch({
         effects: readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
+      });
+    },
+    setSpellcheck(enabled: boolean) {
+      view.dispatch({
+        effects: spellcheckCompartment.reconfigure(contentAttributesFor(enabled)),
       });
     },
     setVoiceLens(input: VoiceLensInput) {

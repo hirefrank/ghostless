@@ -287,7 +287,7 @@ body,
 }
 
 .gl-editor-pane .cm-content {
-  max-width: 72ch;
+  max-width: var(--gl-editor-measure);
   margin: 0 auto;
   caret-color: var(--gl-accent);
 }
@@ -379,7 +379,7 @@ body,
 }
 
 .gl-preview-article {
-  max-width: 72ch;
+  max-width: var(--gl-editor-measure);
   margin: 0 auto;
   font-family: var(--gl-font-prose);
   font-size: var(--gl-font-size-editor);
@@ -1847,6 +1847,102 @@ body,
 .gl-reference-source .cm-scroller {
   overflow: auto;
   padding: var(--gl-space-4);
+}
+
+/* Focus mode chrome suppression & minimal word-count footer */
+.gl-shell[data-focus-mode="true"] {
+  grid-template-rows: minmax(0, 1fr) var(--gl-statusbar-height);
+}
+
+.gl-shell[data-focus-mode="true"] .gl-toolbar-bar,
+.gl-shell[data-focus-mode="true"] .gl-tabs-root > ui-tabs-list,
+.gl-shell[data-focus-mode="true"] .gl-statusbar {
+  display: none;
+}
+
+.gl-focus-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gl-space-3);
+  padding: 0 var(--gl-space-3);
+  background: var(--gl-bg);
+  color: var(--gl-ink-faint);
+  font-size: 12px;
+  min-width: 0;
+}
+
+.gl-focus-footer[hidden] {
+  display: none;
+}
+
+.gl-focus-exit-btn {
+  height: 22px;
+  padding: 0 var(--gl-space-2);
+  border: 1px solid transparent;
+  border-radius: var(--ui-radius);
+  background: transparent;
+  color: var(--gl-ink-faint);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.gl-focus-exit-btn:hover {
+  color: var(--gl-ink);
+  background: var(--gl-bg-subtle);
+  border-color: var(--gl-border);
+}
+
+/* View Settings dialog */
+.gl-view-settings-dialog {
+  width: min(460px, calc(100vw - 32px));
+}
+
+.gl-view-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-1);
+}
+
+.gl-view-settings-label {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: var(--gl-ink-muted);
+}
+
+.gl-view-settings-size-row {
+  display: flex;
+  align-items: center;
+  gap: var(--gl-space-2);
+}
+
+.gl-view-settings-size-value {
+  min-width: 56px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+  font-weight: 500;
+  color: var(--gl-ink);
+}
+
+.gl-view-settings-toggles {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-2);
+  padding-top: var(--gl-space-1);
+  border-top: 1px solid var(--gl-border);
+}
+
+.gl-view-settings-toggle {
+  display: flex;
+  align-items: center;
+  gap: var(--gl-space-2);
+  cursor: pointer;
+  user-select: none;
+  font-size: 13px;
+  color: var(--gl-ink);
 }
 
 /* Narrow tiling-WM fallback */

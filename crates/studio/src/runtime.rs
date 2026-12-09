@@ -23,6 +23,10 @@ use crate::error::StudioError;
 use crate::judge::{
     StatsCache, StudioJudgeResponse, build_voice_with_cache, judge_text_with_cache,
 };
+use crate::prefs::{
+    EDITOR_STATE_FILENAME, EditorStateStore, UiPrefsPatch, default_state_path,
+    load_editor_state_from, record_workspace_at, update_ui_prefs_at,
+};
 use crate::recovery::{RecoveryEntry, default_lock_dir, default_recovery_dir};
 use crate::search::{
     FolderSearchRequest, FolderSearchResult, SearchController, search_workspace_with_cancel,
@@ -63,19 +67,40 @@ pub struct StudioService {
     judge_cache: Arc<Mutex<StatsCache>>,
     search_controller: SearchController,
     lock_dir: PathBuf,
+    state_path: PathBuf,
     timer_thread: Option<thread::JoinHandle<()>>,
 }
 
 impl StudioService {
-    /// Start a `StudioService` using the default `~/.ghostless/{recovery,locks}` directories.
+    /// Start a `StudioService` using the default `~/.ghostless/{recovery,locks,editor-state.json}` paths.
     #[must_use]
     pub fn start(sink: EventSink) -> Self {
-        Self::start_with_dirs(default_recovery_dir(), default_lock_dir(), sink)
+        Self::start_with_paths(
+            default_recovery_dir(),
+            default_lock_dir(),
+            default_state_path(),
+            sink,
+        )
     }
 
     /// Start a `StudioService` with explicit recovery and lock directories (ideal for tests).
     #[must_use]
     pub fn start_with_dirs(recovery_dir: PathBuf, lock_dir: PathBuf, sink: EventSink) -> Self {
+        let state_path = recovery_dir
+            .parent()
+            .unwrap_or(&recovery_dir)
+            .join(EDITOR_STATE_FILENAME);
+        Self::start_with_paths(recovery_dir, lock_dir, state_path, sink)
+    }
+
+    /// Start a `StudioService` with explicit recovery, lock, and `editor-state.json` paths.
+    #[must_use]
+    pub fn start_with_paths(
+        recovery_dir: PathBuf,
+        lock_dir: PathBuf,
+        state_path: PathBuf,
+        sink: EventSink,
+    ) -> Self {
         let inner = Arc::new((
             Mutex::new(Inner {
                 manager: AutosaveManager::new(recovery_dir, lock_dir.clone()),
@@ -98,6 +123,7 @@ impl StudioService {
             judge_cache: Arc::new(Mutex::new(StatsCache::new())),
             search_controller: SearchController::new(),
             lock_dir,
+            state_path,
             timer_thread,
         }
     }
@@ -473,6 +499,22 @@ impl StudioService {
     /// Cancel any in-flight workspace folder search and return the new sequence token.
     pub fn cancel_workspace_search(&self) -> u64 {
         self.search_controller.cancel()
+    }
+
+    /// Load persistent editor preferences and workspace history from `editor-state.json`.
+    #[must_use]
+    pub fn load_editor_state(&self) -> EditorStateStore {
+        load_editor_state_from(&self.state_path)
+    }
+
+    /// Atomically merge a partial UI preferences patch into `editor-state.json`.
+    pub fn update_ui_prefs(&self, patch: &UiPrefsPatch) -> Result<EditorStateStore, StudioError> {
+        update_ui_prefs_at(&self.state_path, &self.lock_dir, patch)
+    }
+
+    /// Atomically record an opened workspace directory in `editor-state.json`.
+    pub fn record_workspace(&self, dir: &Path) -> Result<EditorStateStore, StudioError> {
+        record_workspace_at(&self.state_path, &self.lock_dir, dir)
     }
 
     /// Return `(hits, misses)` for the in-process mtime stats cache.

@@ -13,6 +13,7 @@ import {
   findPlaceholderRanges,
 } from "./editor/markdown-decor.ts";
 import {
+  countWords,
   createMarkdownEditor,
   type CursorPosition,
   type MarkdownEditorHandle,
@@ -49,20 +50,36 @@ import {
   isStudioIpcError,
   type ChecksSummaryResult,
   type DiffHunksResult,
+  type EditorStateStore,
   type ExternalConflictInfo,
   type FlushReason,
   type FlushReport,
+  type FontChoice,
   type IpcClient,
   type JudgeTextResult,
+  type MeasurePreset,
   type PromoteResult,
   type RecoveryEntry,
   type RulesSummaryResult,
   type SaveNoteResult,
   type SessionSummary,
   type StudioEvent,
+  type ThemeMode,
+  type UiPrefs,
+  type UiPrefsPatch,
   type WorkspaceTreeNode,
   type WorkspaceTreeResult,
 } from "./ipc.ts";
+import {
+  applyAppearanceTokens,
+  clampFontSize,
+  clearDocumentAppearanceTokens,
+  DEFAULT_FONT_SIZE,
+  DEFAULT_INSPECTOR_WIDTH,
+  DEFAULT_SIDEBAR_WIDTH,
+  isValidEditorStateStore,
+  sanitizeUiPrefs,
+} from "./prefs.ts";
 import {
   createQuickSwitcherDialog,
   type QuickSwitcherHandle,
@@ -101,6 +118,20 @@ import {
   createVoiceInspector,
   type VoiceInspectorHandle,
 } from "./voice-inspector.ts";
+import {
+  createViewSettingsDialog,
+  type ViewSettingsDialogHandle,
+} from "./view-settings-dialog.ts";
+
+export type {
+  EditorStateStore,
+  FontChoice,
+  MeasurePreset,
+  ThemeMode,
+  UiPrefs,
+  UiPrefsPatch,
+} from "./prefs.ts";
+export type { ViewSettingsDialogHandle } from "./view-settings-dialog.ts";
 
 export type {
   CompareLayout,
@@ -137,6 +168,7 @@ export interface SaveActiveTabOptions {
 export interface MountAppOptions {
   ipc?: IpcClient;
   initialTabs?: readonly InitialTabInput[];
+  initialUiPrefs?: UiPrefsPatch;
   workspaceRoot?: string;
   voiceProject?: string;
   inspectorVisible?: boolean;
@@ -161,6 +193,7 @@ export interface MountedApp {
   readonly folderSearchDialog: FolderSearchDialogHandle;
   readonly quickSwitcherDialog: QuickSwitcherHandle;
   readonly commandPaletteDialog: CommandPaletteHandle;
+  readonly viewSettingsDialog: ViewSettingsDialogHandle;
   readonly toasts: UiToastRegionHandle;
   readonly statusBar: StatusBarHandle;
   getActiveTabId(): string | null;
@@ -180,6 +213,7 @@ export interface MountedApp {
   openFolderSearch(): boolean;
   openQuickSwitcher(): boolean;
   openCommandPalette(): void;
+  openViewSettings(): void;
   openRulesChecks(): Promise<void>;
   openFinishSession(): Promise<boolean>;
   promoteLearned(slug: string, demote?: boolean): Promise<PromoteResult | null>;
@@ -205,6 +239,13 @@ export interface MountedApp {
   isVoiceLensEnabled(): boolean;
   isFocusMode(): boolean;
   setFocusMode(enabled: boolean): void;
+  getUiPrefs(): UiPrefs;
+  setThemeMode(theme: ThemeMode): void;
+  setFontChoice(font: FontChoice): void;
+  setMeasurePreset(measure: MeasurePreset): void;
+  setSpellcheckEnabled(enabled: boolean): void;
+  setShowAllFiles(enabled: boolean): Promise<void>;
+  loadPersistedState(): Promise<EditorStateStore | null>;
   getEditorFontSize(): number;
   adjustEditorFontSize(delta: number): void;
   resetEditorFontSize(): void;
@@ -267,9 +308,6 @@ const PLACEHOLDER_TREE: readonly UiTreeNode[] = [
 ];
 
 const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
-const DEFAULT_EDITOR_FONT_SIZE = 16;
-const MIN_EDITOR_FONT_SIZE = 13;
-const MAX_EDITOR_FONT_SIZE = 24;
 
 function platformModLabel(): "Cmd" | "Ctrl" {
   const nav = typeof navigator !== "undefined" ? navigator.platform ?? "" : "";
@@ -472,13 +510,21 @@ export function mountApp(
   let voiceProject: string | null = options.voiceProject ?? null;
   let workspaceFiles: WorkspaceTreeNode[] = [];
   let workspaceSessions: readonly SessionSummary[] = [];
-  let sidebarVisible = true;
-  let inspectorVisible = options.inspectorVisible ?? true;
+  const initPrefs = options.initialUiPrefs;
+  let sidebarVisible = initPrefs?.sidebar_open ?? true;
+  let sidebarWidth = initPrefs?.sidebar_width ?? DEFAULT_SIDEBAR_WIDTH;
+  let inspectorVisible = options.inspectorVisible ?? initPrefs?.inspector_open ?? true;
+  let inspectorWidth = initPrefs?.inspector_width ?? DEFAULT_INSPECTOR_WIDTH;
   let focusMode = false;
-  let preFocusSidebar = true;
+  let preFocusSidebar = sidebarVisible;
   let preFocusInspector = inspectorVisible;
-  let editorFontSize = DEFAULT_EDITOR_FONT_SIZE;
-  let voiceLensEnabled = options.voiceLensEnabled ?? true;
+  let themeMode: ThemeMode = initPrefs?.theme ?? "system";
+  let fontChoice: FontChoice = initPrefs?.font_family ?? "sans";
+  let editorFontSize = clampFontSize(initPrefs?.font_size ?? DEFAULT_FONT_SIZE);
+  let measurePreset: MeasurePreset = initPrefs?.measure ?? "medium";
+  let showAllFiles = initPrefs?.show_all_files ?? false;
+  let spellcheckEnabled = initPrefs?.spellcheck ?? false;
+  let voiceLensEnabled = options.voiceLensEnabled ?? initPrefs?.voice_lens ?? true;
   const judgeDelayMs = options.judgeDelayMs ?? 1200;
   const folderSearchDelayMs = options.folderSearchDelayMs ?? 200;
   let viewMode: DocumentViewMode = "write";
@@ -495,7 +541,7 @@ export function mountApp(
   let referenceError: string | null = null;
   let referenceRequestSeq = 0;
   let statusMessage = "Ready";
-  let autosaveEnabled = true;
+  let autosaveEnabled = initPrefs?.autosave_workspace_files ?? true;
   let lastCursor: CursorPosition = { line: 1, col: 1, offset: 0 };
   let syncingEditor = false;
   let buildingVoice = false;
@@ -515,6 +561,37 @@ export function mountApp(
   const shell = document.createElement("div");
   shell.className = "gl-shell";
   shell.dataset["testid"] = "app-shell";
+  shell.dataset["focusMode"] = "false";
+
+  const getCurrentUiPrefs = (): UiPrefs => ({
+    sidebar_open: focusMode ? preFocusSidebar : sidebarVisible,
+    sidebar_width: sidebarWidth,
+    inspector_open: focusMode ? preFocusInspector : inspectorVisible,
+    inspector_width: inspectorWidth,
+    autosave_workspace_files: autosaveEnabled,
+    theme: themeMode,
+    font_family: fontChoice,
+    font_size: editorFontSize,
+    measure: measurePreset,
+    show_all_files: showAllFiles,
+    voice_lens: voiceLensEnabled,
+    spellcheck: spellcheckEnabled,
+  });
+
+  let viewSettingsDialogHandle: ViewSettingsDialogHandle | null = null;
+
+  const syncAppearanceTokens = () => {
+    const prefs = getCurrentUiPrefs();
+    applyAppearanceTokens(shell, prefs, document.documentElement);
+    viewSettingsDialogHandle?.update(prefs);
+  };
+
+  const persistUiPrefs = (patch: UiPrefsPatch) => {
+    if (destroyed) {
+      return;
+    }
+    void client.updateUiPrefs(patch).catch(() => {});
+  };
 
   const toasts = createUiToastRegion({
     ariaLabel: "Ghostless notifications",
@@ -531,10 +608,12 @@ export function mountApp(
   let statusBarHandle: StatusBarHandle | null = null;
   let rulesChecksDialogHandle: RulesChecksDialogHandle | null = null;
   let finishDialogHandle: FinishSessionDialogHandle | null = null;
+  let focusWordsEl: HTMLSpanElement | null = null;
 
   const syncStatusBar = () => {
+    const active = tabManager.getActiveTab();
     statusBarHandle?.update({
-      activeTab: tabManager.getActiveTab(),
+      activeTab: active,
       viewMode,
       statusMessage,
       cursor: lastCursor,
@@ -542,6 +621,10 @@ export function mountApp(
       judgeReport: tabManager.getActiveJudgeReport(voiceProject),
       autosaveEnabled,
     });
+    if (focusWordsEl) {
+      const words = active ? countWords(active.content) : 0;
+      focusWordsEl.textContent = `${words} ${words === 1 ? "word" : "words"}`;
+    }
   };
 
   const setStatus = (msg: string) => {
@@ -636,6 +719,15 @@ export function mountApp(
         label: "Find",
         onClick: () => {
           openFind(false);
+        },
+      },
+      {
+        kind: "button",
+        id: "view-settings",
+        label: "Aa",
+        ariaLabel: "View settings",
+        onClick: () => {
+          openViewSettings();
         },
       },
       {
@@ -1358,12 +1450,39 @@ export function mountApp(
   });
   statusBarHandle = statusBar;
 
+  // Minimal focus-mode footer (word count + Exit Focus button, matching editor/src/ui/mod.rs)
+  const focusFooter = document.createElement("footer");
+  focusFooter.className = "gl-focus-footer";
+  focusFooter.dataset["testid"] = "focus-footer";
+  focusFooter.hidden = true;
+
+  const focusWords = document.createElement("span");
+  focusWords.dataset["testid"] = "focus-words";
+  focusWords.textContent = "0 words";
+  focusWordsEl = focusWords;
+
+  const exitFocusBtn = document.createElement("button");
+  exitFocusBtn.type = "button";
+  exitFocusBtn.className = "gl-focus-exit-btn";
+  exitFocusBtn.dataset["testid"] = "exit-focus-btn";
+  exitFocusBtn.textContent = "Exit Focus (Esc / F11)";
+  const onExitFocusClick = () => {
+    setFocusMode(false);
+  };
+  exitFocusBtn.addEventListener("click", onExitFocusClick);
+
+  focusFooter.appendChild(focusWords);
+  focusFooter.appendChild(exitFocusBtn);
+
   shell.appendChild(toolbarBar);
   shell.appendChild(workspace);
   shell.appendChild(statusBar.element);
+  shell.appendChild(focusFooter);
   shell.appendChild(toasts.element);
 
   container.replaceChildren(shell);
+  sidebar.hidden = !sidebarVisible;
+  syncAppearanceTokens();
 
   const updateCursorStatus = (cursor: CursorPosition) => {
     lastCursor = cursor;
@@ -1378,6 +1497,7 @@ export function mountApp(
     parent: editorPane,
     doc: firstTab.content,
     readOnly: firstTab.readOnly,
+    spellcheck: spellcheckEnabled,
     placeholderText: "Start writing…",
     ariaLabel: `${firstTab.title} Markdown editor`,
     onSearchClose: () => {
@@ -1904,7 +2024,10 @@ export function mountApp(
     }
   };
 
-  const setAutosaveEnabled = async (enabled: boolean): Promise<boolean> => {
+  const setAutosaveEnabled = async (
+    enabled: boolean,
+    persist = true,
+  ): Promise<boolean> => {
     try {
       const result = await client.setAutosaveEnabled({ enabled });
       autosaveEnabled = typeof result === "boolean" ? result : enabled;
@@ -1914,10 +2037,18 @@ export function mountApp(
           : "Auto-save files paused (recovery copies active)",
       );
       syncStatusBar();
+      viewSettingsDialogHandle?.update(getCurrentUiPrefs());
+      if (persist) {
+        persistUiPrefs({ autosave_workspace_files: autosaveEnabled });
+      }
       return autosaveEnabled;
     } catch {
       autosaveEnabled = enabled;
       syncStatusBar();
+      viewSettingsDialogHandle?.update(getCurrentUiPrefs());
+      if (persist) {
+        persistUiPrefs({ autosave_workspace_files: autosaveEnabled });
+      }
       return enabled;
     }
   };
@@ -2309,6 +2440,9 @@ export function mountApp(
     if (commandPaletteDialog.isOpen()) {
       commandPaletteDialog.close({ suppressDismiss: true });
     }
+    if (viewSettingsDialogHandle?.isOpen()) {
+      viewSettingsDialogHandle.close({ suppressDismiss: true });
+    }
   };
 
   const openFind = (replace = false): boolean => {
@@ -2425,21 +2559,82 @@ export function mountApp(
     void openFile(`${base}/${filename}`);
   };
 
-  const applyEditorFontSize = () => {
-    shell.style.setProperty("--gl-font-size-editor", `${editorFontSize}px`);
+  const setThemeMode = (theme: ThemeMode, persist = true) => {
+    themeMode = theme;
+    syncAppearanceTokens();
+    if (persist) {
+      persistUiPrefs({ theme });
+    }
+  };
+
+  const setFontChoice = (font: FontChoice, persist = true) => {
+    fontChoice = font;
+    syncAppearanceTokens();
+    if (persist) {
+      persistUiPrefs({ font_family: font });
+    }
+  };
+
+  const setMeasurePreset = (measure: MeasurePreset, persist = true) => {
+    measurePreset = measure;
+    syncAppearanceTokens();
+    if (persist) {
+      persistUiPrefs({ measure });
+    }
+  };
+
+  const setSpellcheckEnabled = (enabled: boolean, persist = true) => {
+    spellcheckEnabled = enabled;
+    editor.setSpellcheck(enabled);
+    viewSettingsDialogHandle?.update(getCurrentUiPrefs());
+    if (persist) {
+      persistUiPrefs({ spellcheck: enabled });
+    }
+  };
+
+  const setShowAllFiles = async (enabled: boolean, persist = true): Promise<void> => {
+    showAllFiles = enabled;
+    viewSettingsDialogHandle?.update(getCurrentUiPrefs());
+    if (persist) {
+      persistUiPrefs({ show_all_files: enabled });
+    }
+    if (workspaceRoot !== null) {
+      await refreshSidebarFromWatcher(true, false);
+    }
   };
 
   const adjustEditorFontSize = (delta: number) => {
-    editorFontSize = Math.max(
-      MIN_EDITOR_FONT_SIZE,
-      Math.min(MAX_EDITOR_FONT_SIZE, editorFontSize + delta),
-    );
-    applyEditorFontSize();
+    editorFontSize = clampFontSize(editorFontSize + delta);
+    syncAppearanceTokens();
+    persistUiPrefs({ font_size: editorFontSize });
   };
 
   const resetEditorFontSize = () => {
-    editorFontSize = DEFAULT_EDITOR_FONT_SIZE;
-    applyEditorFontSize();
+    editorFontSize = DEFAULT_FONT_SIZE;
+    syncAppearanceTokens();
+    persistUiPrefs({ font_size: editorFontSize });
+  };
+
+  const viewSettingsDialog = createViewSettingsDialog(shell, {
+    onThemeChange: (theme) => setThemeMode(theme),
+    onFontChange: (font) => setFontChoice(font),
+    onFontSizeAdjust: (delta) => adjustEditorFontSize(delta),
+    onFontSizeReset: () => resetEditorFontSize(),
+    onMeasureChange: (measure) => setMeasurePreset(measure),
+    onAutosaveToggle: (enabled) => {
+      void setAutosaveEnabled(enabled);
+    },
+    onSpellcheckToggle: (enabled) => setSpellcheckEnabled(enabled),
+    onShowAllFilesToggle: (enabled) => {
+      void setShowAllFiles(enabled);
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+  viewSettingsDialogHandle = viewSettingsDialog;
+
+  const openViewSettings = () => {
+    closeSearchOverlays();
+    viewSettingsDialog.open(getCurrentUiPrefs());
   };
 
   const setFocusMode = (enabled: boolean) => {
@@ -2447,14 +2642,20 @@ export function mountApp(
       return;
     }
     focusMode = enabled;
+    shell.dataset["focusMode"] = String(enabled);
+    toolbarBar.hidden = enabled;
+    statusBar.element.hidden = enabled;
+    focusFooter.hidden = !enabled;
     if (enabled) {
       preFocusSidebar = sidebarVisible;
       preFocusInspector = inspectorVisible;
-      setSidebarVisible(false);
-      setInspectorVisible(false);
+      setSidebarVisible(false, false);
+      setInspectorVisible(false, false);
+      syncStatusBar();
     } else {
-      setSidebarVisible(preFocusSidebar);
-      setInspectorVisible(preFocusInspector);
+      setSidebarVisible(preFocusSidebar, false);
+      setInspectorVisible(preFocusInspector, false);
+      restoreDocumentFocus();
     }
   };
 
@@ -2664,6 +2865,115 @@ export function mountApp(
         },
       },
       {
+        id: "open-view-settings",
+        name: "Open View Settings",
+        keywords: ["theme", "font", "measure", "width", "appearance", "preferences"],
+        enabled: true,
+        keepsOverlayFocus: true,
+        run: () => {
+          openViewSettings();
+        },
+      },
+      {
+        id: "theme-system",
+        name: "Switch Theme to System",
+        keywords: ["theme", "appearance", "auto"],
+        enabled: true,
+        run: () => {
+          setThemeMode("system");
+        },
+      },
+      {
+        id: "theme-light",
+        name: "Switch Theme to Light",
+        keywords: ["theme", "appearance"],
+        enabled: true,
+        run: () => {
+          setThemeMode("light");
+        },
+      },
+      {
+        id: "theme-dark",
+        name: "Switch Theme to Dark",
+        keywords: ["theme", "appearance"],
+        enabled: true,
+        run: () => {
+          setThemeMode("dark");
+        },
+      },
+      {
+        id: "theme-paper",
+        name: "Switch Theme to Paper",
+        keywords: ["theme", "appearance", "warm", "sepia"],
+        enabled: true,
+        run: () => {
+          setThemeMode("paper");
+        },
+      },
+      {
+        id: "font-sans",
+        name: "Switch Font to Sans",
+        keywords: ["font", "typography"],
+        enabled: true,
+        run: () => {
+          setFontChoice("sans");
+        },
+      },
+      {
+        id: "font-serif",
+        name: "Switch Font to Serif",
+        keywords: ["font", "typography"],
+        enabled: true,
+        run: () => {
+          setFontChoice("serif");
+        },
+      },
+      {
+        id: "font-mono",
+        name: "Switch Font to Mono",
+        keywords: ["font", "typography", "monospace"],
+        enabled: true,
+        run: () => {
+          setFontChoice("mono");
+        },
+      },
+      {
+        id: "measure-narrow",
+        name: "Column Width: Narrow",
+        keywords: ["measure", "width", "column"],
+        enabled: true,
+        run: () => {
+          setMeasurePreset("narrow");
+        },
+      },
+      {
+        id: "measure-medium",
+        name: "Column Width: Medium",
+        keywords: ["measure", "width", "column"],
+        enabled: true,
+        run: () => {
+          setMeasurePreset("medium");
+        },
+      },
+      {
+        id: "measure-wide",
+        name: "Column Width: Wide",
+        keywords: ["measure", "width", "column"],
+        enabled: true,
+        run: () => {
+          setMeasurePreset("wide");
+        },
+      },
+      {
+        id: "measure-full",
+        name: "Column Width: Full",
+        keywords: ["measure", "width", "column"],
+        enabled: true,
+        run: () => {
+          setMeasurePreset("full");
+        },
+      },
+      {
         id: "font-size-up",
         name: "Font Size Up",
         shortcut: `${mod}+=`,
@@ -2706,6 +3016,7 @@ export function mountApp(
       const tree = await client.scanWorkspace({
         root: workspaceRoot,
         ...(voiceProject !== null ? { voiceProject } : {}),
+        ...(showAllFiles ? { showAllFiles: true } : {}),
       });
       const sessions =
         voiceProject !== null && (voiceDataChanged || treeChanged)
@@ -2964,11 +3275,12 @@ export function mountApp(
       resolvedVoiceName = resolved.name ?? null;
     }
 
+    const effectiveShowAll = loadOpts.showAllFiles ?? showAllFiles;
     const tree = await client.scanWorkspace({
       root,
       ...(resolvedVoice !== null ? { voiceProject: resolvedVoice } : {}),
-      ...(loadOpts.showAllFiles !== undefined
-        ? { showAllFiles: loadOpts.showAllFiles }
+      ...(loadOpts.showAllFiles !== undefined || effectiveShowAll
+        ? { showAllFiles: effectiveShowAll }
         : {}),
     });
 
@@ -3003,6 +3315,7 @@ export function mountApp(
         ...(voiceProject !== null ? { voiceProject } : {}),
       })
       .catch(() => {});
+    void client.recordWorkspace({ path: tree.root }).catch(() => {});
 
     setStatus(
       voiceProject !== null
@@ -3222,7 +3535,40 @@ export function mountApp(
     }
   };
 
+  const loadPersistedState = async (): Promise<EditorStateStore | null> => {
+    try {
+      const store = await client.loadEditorState();
+      if (destroyed || !isValidEditorStateStore(store)) {
+        return null;
+      }
+      const ui = sanitizeUiPrefs(store.ui);
+      sidebarWidth = ui.sidebar_width;
+      inspectorWidth = ui.inspector_width;
+      themeMode = ui.theme;
+      fontChoice = ui.font_family;
+      editorFontSize = ui.font_size;
+      measurePreset = ui.measure;
+      showAllFiles = ui.show_all_files;
+      spellcheckEnabled = ui.spellcheck;
+      editor.setSpellcheck(ui.spellcheck);
+      setSidebarVisible(ui.sidebar_open, false);
+      setInspectorVisible(ui.inspector_open, false);
+      setVoiceLensEnabled(ui.voice_lens, false);
+      if (ui.autosave_workspace_files !== autosaveEnabled) {
+        await setAutosaveEnabled(ui.autosave_workspace_files, false);
+      }
+      syncAppearanceTokens();
+      return {
+        ...store,
+        ui,
+      };
+    } catch {
+      return null;
+    }
+  };
+
   const bootstrapFromLaunch = async (): Promise<void> => {
+    const persisted = await loadPersistedState();
     try {
       const launch = await client.getLaunchOptions();
       if (launch.project) {
@@ -3234,6 +3580,18 @@ export function mountApp(
         });
       } else if (launch.target.kind === "draft" || launch.target.kind === "edit") {
         await openFile(launch.target.draft);
+      } else if (
+        launch.target.kind === "default" &&
+        workspaceRoot === null &&
+        persisted?.last_workspace
+      ) {
+        try {
+          await loadWorkspace(persisted.last_workspace, {
+            ...(launch.project ? { voiceProject: launch.project } : {}),
+          });
+        } catch {
+          // Last workspace may no longer exist; stay in default state.
+        }
       }
     } catch {
       // Outside Tauri runtime (e.g. standalone Vite browser preview), stay in default state.
@@ -3304,21 +3662,30 @@ export function mountApp(
     restoreDocumentFocus();
   };
 
-  const setSidebarVisible = (visible: boolean) => {
+  const setSidebarVisible = (visible: boolean, persist = true) => {
     sidebarVisible = visible;
     sidebar.hidden = !visible;
     toolbar.setActive("toggle-sidebar", visible);
+    if (persist) {
+      persistUiPrefs({ sidebar_open: visible });
+    }
   };
 
-  const setInspectorVisible = (visible: boolean) => {
+  const setInspectorVisible = (visible: boolean, persist = true) => {
     inspectorVisible = visible;
     inspector.setVisible(visible);
     toolbar.setActive("toggle-inspector", visible);
+    if (persist) {
+      persistUiPrefs({ inspector_open: visible });
+    }
   };
 
-  const setVoiceLensEnabled = (enabled: boolean) => {
+  const setVoiceLensEnabled = (enabled: boolean, persist = true) => {
     voiceLensEnabled = enabled;
     syncInspectorAndVoiceLens();
+    if (persist) {
+      persistUiPrefs({ voice_lens: enabled });
+    }
   };
 
   const onWindowBlur = () => {
@@ -3408,6 +3775,22 @@ export function mountApp(
       return;
     }
     if (
+      event.key === "Escape" &&
+      focusMode &&
+      !viewSettingsDialog.isOpen() &&
+      !commandPaletteDialog.isOpen() &&
+      !quickSwitcherDialog.isOpen() &&
+      !folderSearchDialog.isOpen() &&
+      !rulesChecksDialog.isOpen() &&
+      !finishDialog.isOpen() &&
+      !conflictDialog.isOpen() &&
+      !editor.isSearchOpen()
+    ) {
+      event.preventDefault();
+      setFocusMode(false);
+      return;
+    }
+    if (
       event.key === "F11" ||
       (isMod && event.shiftKey && !event.altKey && event.key === "Enter")
     ) {
@@ -3462,6 +3845,7 @@ export function mountApp(
     folderSearchDialog,
     quickSwitcherDialog,
     commandPaletteDialog,
+    viewSettingsDialog,
     toasts,
     statusBar,
     getActiveTabId() {
@@ -3489,6 +3873,7 @@ export function mountApp(
     openFolderSearch,
     openQuickSwitcher,
     openCommandPalette,
+    openViewSettings,
     openRulesChecks,
     openFinishSession,
     promoteLearned,
@@ -3536,6 +3921,13 @@ export function mountApp(
       return focusMode;
     },
     setFocusMode,
+    getUiPrefs: getCurrentUiPrefs,
+    setThemeMode: (theme: ThemeMode) => setThemeMode(theme),
+    setFontChoice: (font: FontChoice) => setFontChoice(font),
+    setMeasurePreset: (measure: MeasurePreset) => setMeasurePreset(measure),
+    setSpellcheckEnabled: (enabled: boolean) => setSpellcheckEnabled(enabled),
+    setShowAllFiles: (enabled: boolean) => setShowAllFiles(enabled),
+    loadPersistedState,
     getEditorFontSize() {
       return editorFontSize;
     },
@@ -3547,12 +3939,14 @@ export function mountApp(
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("beforeunload", onBeforeUnload);
       shell.removeEventListener("keydown", onKeyDown);
+      exitFocusBtn.removeEventListener("click", onExitFocusClick);
       for (const unlisten of unlistenFns.splice(0)) {
         unlisten();
       }
       if (workspaceRoot !== null || voiceProject !== null) {
         void client.stopWatching().catch(() => {});
       }
+      viewSettingsDialog.destroy();
       commandPaletteDialog.destroy();
       quickSwitcherDialog.destroy();
       folderSearchDialog.destroy();
@@ -3567,6 +3961,7 @@ export function mountApp(
       splitHandle.destroy();
       preview.destroy();
       editor.destroy();
+      clearDocumentAppearanceTokens(document.documentElement);
       shell.remove();
     },
   };

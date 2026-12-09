@@ -18,12 +18,12 @@ use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
 use ghostless_studio::{
     BridgeBuildSummary, BridgeNoteSaveResult, ChecksDecideRequest, ChecksSummary,
     ConflictResolution, ConflictResolveResult, DiffHunksResponse, DocumentChangeAck,
-    DocumentRegistration, FlushReason, FlushReport, FolderSearchRequest, FolderSearchResult,
-    JsonMap, JsonValue, OpenFileResponse, PingResponse, PromoteRequest, RecoveryEntry,
-    ResolveProjectResponse, RevertHunkResponse, RuleSummary, RulesDecideRequest, SaveFileRequest,
-    SaveFileResponse, SaveNoteRequest, SessionFinishRequest, SessionListItem,
+    DocumentRegistration, EditorStateStore, FlushReason, FlushReport, FolderSearchRequest,
+    FolderSearchResult, JsonMap, JsonValue, OpenFileResponse, PingResponse, PromoteRequest,
+    RecoveryEntry, ResolveProjectResponse, RevertHunkResponse, RuleSummary, RulesDecideRequest,
+    SaveFileRequest, SaveFileResponse, SaveNoteRequest, SessionFinishRequest, SessionListItem,
     SessionSnapshotRequest, SessionStartRequest, StudioError, StudioJudgeResponse, StudioService,
-    WorkspaceTree,
+    UiPrefsPatch, WorkspaceTree,
 };
 use tauri::{Emitter, Manager};
 
@@ -373,6 +373,27 @@ fn revert_hunk(
     ghostless_studio::apply_revert_hunk(&before, &after, index)
 }
 
+#[tauri::command]
+fn load_editor_state(service: tauri::State<'_, StudioService>) -> EditorStateStore {
+    service.load_editor_state()
+}
+
+#[tauri::command]
+fn update_ui_prefs(
+    service: tauri::State<'_, StudioService>,
+    patch: UiPrefsPatch,
+) -> Result<EditorStateStore, StudioError> {
+    service.update_ui_prefs(&patch)
+}
+
+#[tauri::command]
+fn record_workspace(
+    service: tauri::State<'_, StudioService>,
+    path: String,
+) -> Result<EditorStateStore, StudioError> {
+    service.record_workspace(Path::new(&path))
+}
+
 fn run_gui(launch: LaunchOptions) {
     apply_linux_dmabuf_guard();
 
@@ -436,6 +457,9 @@ fn run_gui(launch: LaunchOptions) {
             cancel_workspace_search,
             diff_hunks,
             revert_hunk,
+            load_editor_state,
+            update_ui_prefs,
+            record_workspace,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");
