@@ -11,6 +11,7 @@ pub mod autosave;
 pub mod commands;
 pub mod error;
 pub mod fs_policy;
+pub mod judge;
 pub mod recovery;
 pub mod runtime;
 pub mod watcher;
@@ -31,6 +32,10 @@ pub use error::StudioError;
 pub use fs_policy::{
     FileKind, file_kind, is_contained_in, is_protected_voice_path, is_protected_voice_relative,
     natural_cmp,
+};
+pub use judge::{
+    NEEDS_BUILD_ERROR, StatsCache, StudioJudgeReport, StudioJudgeResponse, build_voice_project,
+    build_voice_with_cache, judge_text, judge_text_with_cache,
 };
 pub use recovery::{
     RecoveryEntry, SessionRecovery, clear_recovery, default_lock_dir, default_recovery_dir,

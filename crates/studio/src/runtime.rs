@@ -10,11 +10,16 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use ghostless_core::schema::BridgeBuildSummary;
+
 use crate::autosave::{
     AutosaveManager, ConflictResolution, ConflictResolveResult, DocumentChangeAck,
     DocumentRegistration, FlushReason, FlushReport, StudioEvent,
 };
 use crate::error::StudioError;
+use crate::judge::{
+    StatsCache, StudioJudgeResponse, build_voice_with_cache, judge_text_with_cache,
+};
 use crate::recovery::{RecoveryEntry, default_lock_dir, default_recovery_dir};
 use crate::watcher::{WATCH_DEBOUNCE, WorkspaceWatcher};
 
@@ -39,10 +44,11 @@ impl Inner {
     }
 }
 
-/// Thread-safe coordinator owning Rust autosave timers, recovery files, and the
-/// `notify` workspace/voice watcher.
+/// Thread-safe coordinator owning Rust autosave timers, recovery files, the
+/// `notify` workspace/voice watcher, and an isolated mtime-keyed judge stats cache.
 pub struct StudioService {
     inner: Arc<(Mutex<Inner>, Condvar)>,
+    judge_cache: Arc<Mutex<StatsCache>>,
     timer_thread: Option<thread::JoinHandle<()>>,
 }
 
@@ -75,6 +81,7 @@ impl StudioService {
 
         Self {
             inner,
+            judge_cache: Arc::new(Mutex::new(StatsCache::new())),
             timer_thread,
         }
     }
@@ -340,6 +347,42 @@ impl StudioService {
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         guard.watcher = Some(watcher);
         Ok(generation)
+    }
+
+    /// Judge draft text in-process using the service's mtime-keyed `voice-stats.json` cache.
+    ///
+    /// Isolated on its own `Mutex<StatsCache>` so live judging never blocks
+    /// autosave writes or close flushes (`editor/AGENTS.md` lane isolation).
+    pub fn judge_text(
+        &self,
+        project: &Path,
+        text: &str,
+        section: Option<&str>,
+    ) -> Result<StudioJudgeResponse, StudioError> {
+        let mut cache = self
+            .judge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        judge_text_with_cache(&mut cache, project, text, section)
+    }
+
+    /// Rebuild a voice project's stats and guide in-process, invalidating the cached stats.
+    pub fn build_voice(&self, project: &Path) -> Result<BridgeBuildSummary, StudioError> {
+        let mut cache = self
+            .judge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        build_voice_with_cache(&mut cache, project)
+    }
+
+    /// Return `(hits, misses)` for the in-process mtime stats cache.
+    #[must_use]
+    pub fn judge_cache_stats(&self) -> (u64, u64) {
+        let cache = self
+            .judge_cache
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        (cache.hits(), cache.misses())
     }
 
     /// Stop any active file watcher.

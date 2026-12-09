@@ -338,14 +338,75 @@ export interface JudgeTextParams {
   readonly section?: string;
 }
 
+export interface JudgeCheckMetric {
+  readonly metric: string;
+  readonly label: string;
+  readonly target: number;
+  readonly actual: number;
+  readonly low: number;
+  readonly high: number;
+  readonly status: string;
+  readonly penalty: number;
+}
+
+export interface BannedHit {
+  readonly tell: string;
+  readonly count: number;
+}
+
+export interface ConfirmedRuleHit {
+  readonly id: string;
+  readonly word: string;
+  readonly scope?: string | null;
+  readonly count: number;
+}
+
+export interface StructureHit {
+  readonly kind: string;
+  readonly excerpt: string;
+}
+
+export interface CorpusConfidenceInfo {
+  readonly level: string;
+  readonly trustworthy: boolean;
+  readonly pieces: number;
+  readonly words: number;
+  readonly writtenWords: number;
+  readonly sentences: number;
+  readonly note?: string | null;
+}
+
+export interface LiveCheckResult {
+  readonly id: string;
+  readonly text?: string | null;
+  readonly span: string;
+  readonly polarity: string;
+  readonly section?: string | null;
+  readonly pass: boolean;
+}
+
 export interface JudgeTextResult {
   readonly ok?: boolean;
   readonly score?: number;
+  readonly failUnder?: number;
+  readonly reviewRequired?: boolean;
+  readonly assessment?: string;
+  readonly section?: string;
+  readonly checks?: readonly JudgeCheckMetric[];
+  readonly banned?: readonly BannedHit[];
+  readonly confirmedRules?: readonly ConfirmedRuleHit[];
+  readonly structure?: readonly StructureHit[];
+  readonly placeholders?: readonly string[];
+  readonly draft?: Readonly<Record<string, unknown>>;
+  readonly targets?: Readonly<Record<string, unknown>>;
+  readonly confidence?: CorpusConfidenceInfo | null;
+  readonly lowConfidence?: boolean;
   readonly needsBuild?: boolean;
-  readonly error?: string;
+  readonly error?: string | null;
   readonly stale?: boolean;
   readonly staleSources?: readonly string[];
   readonly availableSections?: readonly string[];
+  readonly confirmedChecks?: readonly LiveCheckResult[];
 }
 
 export interface ProjectScopedParams {

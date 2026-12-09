@@ -17,6 +17,7 @@
   --gl-accent-ink: #ffffff;
   --gl-status-ok: #276749;
   --gl-status-warn: #975a16;
+  --gl-status-danger: #c53030;
   --gl-warn-bg: #fef3c7;
   --gl-warn-ink: #92400e;
   --gl-code-bg: #efede6;
@@ -48,6 +49,7 @@
   --gl-tabs-height: 36px;
   --gl-statusbar-height: 28px;
   --gl-sidebar-width: clamp(180px, 22vw, 260px);
+  --gl-inspector-width: clamp(220px, 24vw, 300px);
   --gl-space-1: 4px;
   --gl-space-2: 8px;
   --gl-space-3: 12px;
@@ -68,6 +70,7 @@
     --gl-accent-ink: #0f1722;
     --gl-status-ok: #68d391;
     --gl-status-warn: #f6ad55;
+    --gl-status-danger: #fc8181;
     --gl-warn-bg: #452c0c;
     --gl-warn-ink: #fbd38d;
     --gl-code-bg: #242420;

@@ -231,9 +231,37 @@ function findInlineCodeInLine(lineText: string): readonly SourceRange[] {
   return ranges;
 }
 
+function findHtmlCommentRanges(
+  text: string,
+  baseExcluded: readonly SourceRange[],
+): readonly SourceRange[] {
+  const ranges: SourceRange[] = [];
+  let pos = 0;
+  while (pos < text.length) {
+    const start = text.indexOf("<!--", pos);
+    if (start === -1) {
+      break;
+    }
+    if (baseExcluded.some((r) => r.from <= start && start < r.to)) {
+      pos = start + 4;
+      continue;
+    }
+    const end = text.indexOf("-->", start + 4);
+    if (end === -1) {
+      break;
+    }
+    const to = end + 3;
+    ranges.push({ from: start, to });
+    pos = to;
+  }
+  return ranges;
+}
+
 /**
- * YAML frontmatter, fenced code lines, and inline code spans. Voice marks and
- * placeholders skip these ranges, matching `editor/src/markdown_decor.rs::non_prose_ranges`.
+ * YAML frontmatter, fenced code lines, inline code spans, and HTML comments.
+ * Voice Lens marks and placeholders both skip these ranges, matching
+ * `editor/src/markdown_decor.rs::non_prose_ranges` and `ghostless-core`'s
+ * non-prose stripping.
  */
 export function findNonProseRanges(text: string): readonly SourceRange[] {
   const excluded: SourceRange[] = [];
@@ -252,6 +280,9 @@ export function findNonProseRanges(text: string): readonly SourceRange[] {
         excluded.push({ from: line.from + code.from, to: line.from + code.to });
       }
     }
+  }
+  for (const comment of findHtmlCommentRanges(text, excluded)) {
+    excluded.push(comment);
   }
   return excluded;
 }

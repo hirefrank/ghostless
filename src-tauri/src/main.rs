@@ -15,11 +15,12 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
+use ghostless_core::schema::BridgeBuildSummary;
 use ghostless_studio::{
     ConflictResolution, ConflictResolveResult, DocumentChangeAck, DocumentRegistration,
     FlushReason, FlushReport, OpenFileResponse, PingResponse, RecoveryEntry,
     ResolveProjectResponse, SaveFileRequest, SaveFileResponse, SessionListItem, StudioError,
-    StudioService, WorkspaceTree,
+    StudioJudgeResponse, StudioService, WorkspaceTree,
 };
 use tauri::{Emitter, Manager};
 
@@ -106,6 +107,24 @@ fn save_file(
 #[tauri::command]
 fn sessions_list(project: String) -> Result<Vec<SessionListItem>, StudioError> {
     ghostless_studio::sessions_list(Path::new(&project))
+}
+
+#[tauri::command]
+fn judge_text(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+    text: String,
+    section: Option<String>,
+) -> Result<StudioJudgeResponse, StudioError> {
+    service.judge_text(Path::new(&project), &text, section.as_deref())
+}
+
+#[tauri::command]
+fn build(
+    service: tauri::State<'_, StudioService>,
+    project: String,
+) -> Result<BridgeBuildSummary, StudioError> {
+    service.build_voice(Path::new(&project))
 }
 
 #[tauri::command]
@@ -223,6 +242,8 @@ fn run_gui(launch: LaunchOptions) {
             open_file,
             save_file,
             sessions_list,
+            judge_text,
+            build,
             register_document,
             unregister_document,
             document_changed,

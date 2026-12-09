@@ -436,6 +436,8 @@ fn tauri_shell_scaffold_invariants() {
         "open_file",
         "save_file",
         "sessions_list",
+        "judge_text",
+        "build",
         "register_document",
         "unregister_document",
         "document_changed",

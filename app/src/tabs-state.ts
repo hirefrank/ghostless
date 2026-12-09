@@ -1,4 +1,23 @@
-import type { ExternalConflictInfo, FileKind } from "./ipc.ts";
+import { parseFrontmatterFields } from "./editor/markdown-decor.ts";
+import type { ExternalConflictInfo, FileKind, JudgeTextResult } from "./ipc.ts";
+
+export interface CachedJudgeReport {
+  readonly voiceProject: string;
+  readonly generation: number;
+  readonly judgeEpoch: number;
+  readonly section: string;
+  readonly report: JudgeTextResult;
+}
+
+export interface ApplyJudgeReportParams {
+  readonly docId: string;
+  readonly voiceProject: string;
+  readonly requestId: number;
+  readonly generation: number;
+  readonly judgeEpoch: number;
+  readonly section: string;
+  readonly report: JudgeTextResult;
+}
 
 /**
  * Pure tab ownership and document lifecycle state enforcing `AGENTS.md` and
@@ -37,6 +56,11 @@ export interface DocumentTab {
   lastSaveError: string | null;
   externalConflict: ExternalConflictInfo | null;
   previousExternalContent: string | null;
+  generation: number;
+  judgeEpoch: number;
+  sectionOverride: string | null;
+  latestJudgeRequestId: number | null;
+  cachedJudge: CachedJudgeReport | null;
 }
 
 export interface InitialTabInput {
@@ -87,6 +111,31 @@ export function normalizePathKey(path: string): string {
     return "/";
   }
   return path.replace(/\/+$/, "");
+}
+
+/**
+ * Matches `editor/src/state/voice.rs::judge_target`: skip project/session JSON metadata files.
+ */
+export function isJudgeTarget(tab: Pick<DocumentTab, "path">): boolean {
+  const name = tab.path.split("/").pop() ?? "";
+  return name !== "manifest.json" && name !== "receipt.json";
+}
+
+/**
+ * Resolve the active judge section for a document, checking explicit user override
+ * first and YAML frontmatter `section:` second (`editor/src/state/voice.rs::section_for_document`).
+ */
+export function sectionForDocument(
+  tab: Pick<DocumentTab, "content" | "sectionOverride">,
+): string {
+  if (tab.sectionOverride !== null) {
+    return tab.sectionOverride.length > 0 ? tab.sectionOverride : "all";
+  }
+  const fm = parseFrontmatterFields(tab.content).find((f) => f.key === "section");
+  if (fm && fm.value.length > 0) {
+    return fm.value;
+  }
+  return "all";
 }
 
 function sessionKey(voiceProject: string, sessionId: string): string {
@@ -171,6 +220,11 @@ export class TabManager {
         lastSaveError: null,
         externalConflict: null,
         previousExternalContent: null,
+        generation: 0,
+        judgeEpoch: 0,
+        sectionOverride: null,
+        latestJudgeRequestId: null,
+        cachedJudge: null,
       };
       this.tabs.push(tab);
     }
@@ -255,6 +309,11 @@ export class TabManager {
       lastSaveError: null,
       externalConflict: null,
       previousExternalContent: null,
+      generation: 0,
+      judgeEpoch: 0,
+      sectionOverride: null,
+      latestJudgeRequestId: null,
+      cachedJudge: null,
     };
 
     this.tabs.push(tab);
@@ -304,6 +363,11 @@ export class TabManager {
       lastSaveError: null,
       externalConflict: null,
       previousExternalContent: null,
+      generation: 0,
+      judgeEpoch: 0,
+      sectionOverride: null,
+      latestJudgeRequestId: null,
+      cachedJudge: null,
     };
 
     this.tabs.push(tab);
@@ -358,6 +422,7 @@ export class TabManager {
     }
     tab.content = nextContent;
     tab.dirty = tab.content !== tab.savedContent;
+    tab.generation += 1;
     return true;
   }
 
@@ -432,6 +497,96 @@ export class TabManager {
     tab.dirty = false;
     tab.lastSaveError = null;
     tab.externalConflict = null;
+    tab.generation += 1;
+    return true;
+  }
+
+  /**
+   * Single validated accessor for the active tab's cached judge report
+   * (`editor/AGENTS.md`: keyed by `(voiceProject, judgeEpoch, section)`).
+   */
+  getActiveJudgeReport(voiceProject: string | null): JudgeTextResult | null {
+    if (voiceProject === null) {
+      return null;
+    }
+    const tab = this.getActiveTab();
+    if (!tab || !isJudgeTarget(tab) || !tab.cachedJudge) {
+      return null;
+    }
+    const cached = tab.cachedJudge;
+    if (
+      cached.voiceProject !== normalizePathKey(voiceProject) ||
+      cached.judgeEpoch !== tab.judgeEpoch ||
+      cached.section !== sectionForDocument(tab)
+    ) {
+      return null;
+    }
+    return cached.report;
+  }
+
+  /**
+   * Override a tab's judge section, bumping `judgeEpoch` and invalidating its cache.
+   */
+  setSectionOverride(tabId: string, section: string): boolean {
+    const tab = this.getTab(tabId);
+    if (!tab) {
+      return false;
+    }
+    const normalized = section.length > 0 ? section : "all";
+    if (sectionForDocument(tab) === normalized) {
+      return false;
+    }
+    tab.sectionOverride = normalized;
+    tab.judgeEpoch += 1;
+    tab.latestJudgeRequestId = null;
+    tab.cachedJudge = null;
+    return true;
+  }
+
+  /**
+   * Invalidate cached judge results across all open tabs (e.g. after `build` or
+   * voice project watcher changes).
+   */
+  invalidateVoiceAnalysis(): void {
+    for (const tab of this.tabs) {
+      tab.judgeEpoch += 1;
+      tab.latestJudgeRequestId = null;
+      tab.cachedJudge = null;
+    }
+  }
+
+  /** Stamp the latest in-flight judge request ID on a tab for stale-reply dropping. */
+  recordJudgeRequest(tabId: string, requestId: number): void {
+    const tab = this.getTab(tabId);
+    if (tab) {
+      tab.latestJudgeRequestId = requestId;
+    }
+  }
+
+  /**
+   * Store a judge reply only when `(docId, requestId, generation, judgeEpoch, section)`
+   * still match the live tab; stale replies are dropped unconditionally.
+   */
+  applyJudgeReport(params: ApplyJudgeReportParams): boolean {
+    const tab = this.getTab(params.docId);
+    if (!tab) {
+      return false;
+    }
+    if (
+      tab.generation !== params.generation ||
+      tab.judgeEpoch !== params.judgeEpoch ||
+      tab.latestJudgeRequestId !== params.requestId ||
+      sectionForDocument(tab) !== params.section
+    ) {
+      return false;
+    }
+    tab.cachedJudge = {
+      voiceProject: normalizePathKey(params.voiceProject),
+      generation: params.generation,
+      judgeEpoch: params.judgeEpoch,
+      section: params.section,
+      report: params.report,
+    };
     return true;
   }
 

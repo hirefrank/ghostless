@@ -1,4 +1,8 @@
 import {
+  findNonProseRanges,
+  findPlaceholderRanges,
+} from "./editor/markdown-decor.ts";
+import {
   countWords,
   createMarkdownEditor,
   type CursorPosition,
@@ -8,6 +12,7 @@ import {
   createMarkdownPreview,
   type MarkdownPreviewHandle,
 } from "./editor/markdown-preview.ts";
+import { findExcerptRanges, findWordRanges } from "./editor/voice-lens.ts";
 import {
   createExternalConflictDialog,
   type ExternalConflictDialogHandle,
@@ -19,6 +24,7 @@ import {
   type FlushReason,
   type FlushReport,
   type IpcClient,
+  type JudgeTextResult,
   type RecoveryEntry,
   type SessionSummary,
   type StudioEvent,
@@ -26,6 +32,8 @@ import {
   type WorkspaceTreeResult,
 } from "./ipc.ts";
 import {
+  isJudgeTarget,
+  sectionForDocument,
   TabManager,
   type DocumentTab,
   type InitialTabInput,
@@ -40,6 +48,10 @@ import {
   type UiTabSpec,
   type UiTreeNode,
 } from "./ui/index.ts";
+import {
+  createVoiceInspector,
+  type VoiceInspectorHandle,
+} from "./voice-inspector.ts";
 
 export type { DocumentTab, InitialTabInput, OpenTabOutcome } from "./tabs-state.ts";
 
@@ -66,6 +78,9 @@ export interface MountAppOptions {
   initialTabs?: readonly InitialTabInput[];
   workspaceRoot?: string;
   voiceProject?: string;
+  inspectorVisible?: boolean;
+  voiceLensEnabled?: boolean;
+  judgeDelayMs?: number;
 }
 
 export type DocumentViewMode = "write" | "preview";
@@ -74,6 +89,7 @@ export interface MountedApp {
   readonly root: HTMLElement;
   readonly editor: MarkdownEditorHandle;
   readonly preview: MarkdownPreviewHandle;
+  readonly inspector: VoiceInspectorHandle;
   readonly conflictDialog: ExternalConflictDialogHandle;
   getActiveTabId(): string | null;
   getActiveTab(): DocumentTab | null;
@@ -86,11 +102,17 @@ export interface MountedApp {
   saveActiveTab(options?: SaveActiveTabOptions): Promise<boolean>;
   flushAutosave(reason?: FlushReason): Promise<FlushReport | null>;
   setAutosaveEnabled(enabled: boolean): Promise<boolean>;
+  judgeActiveTab(): Promise<JudgeTextResult | null>;
+  jumpNextPlaceholder(): boolean;
   bootstrapFromLaunch(): Promise<void>;
   getViewMode(): DocumentViewMode;
   setViewMode(mode: DocumentViewMode): void;
   setSidebarVisible(visible: boolean): void;
   isSidebarVisible(): boolean;
+  setInspectorVisible(visible: boolean): void;
+  isInspectorVisible(): boolean;
+  setVoiceLensEnabled(enabled: boolean): void;
+  isVoiceLensEnabled(): boolean;
   destroy(): void;
 }
 
@@ -275,6 +297,18 @@ function isValidFlushReport(value: unknown): value is FlushReport {
   );
 }
 
+function isValidJudgeResult(value: unknown): value is JudgeTextResult {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["score"] === "number" ||
+    record["needsBuild"] === true ||
+    typeof record["error"] === "string"
+  );
+}
+
 function toUiTabSpecs(tabs: readonly DocumentTab[]): UiTabSpec[] {
   return tabs.map((tab) => ({
     id: tab.id,
@@ -305,10 +339,16 @@ export function mountApp(
   let workspaceRoot: string | null = options.workspaceRoot ?? null;
   let voiceProject: string | null = options.voiceProject ?? null;
   let sidebarVisible = true;
+  let inspectorVisible = options.inspectorVisible ?? true;
+  let voiceLensEnabled = options.voiceLensEnabled ?? true;
+  const judgeDelayMs = options.judgeDelayMs ?? 1200;
   let viewMode: DocumentViewMode = "write";
   let statusMessage = "Ready";
   let syncingEditor = false;
+  let buildingVoice = false;
   let destroyed = false;
+  let judgeRequestSeq = 0;
+  let judgeTimer: ReturnType<typeof setTimeout> | null = null;
   const treeActions = new Map<string, TreeNodeAction>();
   const lastSentContentByDoc = new Map<string, string>();
   const unlistenFns: Array<() => void> = [];
@@ -376,6 +416,14 @@ export function mountApp(
       },
       {
         kind: "button",
+        id: "toggle-inspector",
+        label: "Inspector",
+        ariaLabel: "Toggle Voice Inspector",
+        active: inspectorVisible,
+        onClick: () => setInspectorVisible(!inspectorVisible),
+      },
+      {
+        kind: "button",
         id: "find",
         label: "Find",
         onClick: () => {
@@ -433,6 +481,24 @@ export function mountApp(
   };
 
   let previewHandle: MarkdownPreviewHandle | null = null;
+  let inspectorHandle: VoiceInspectorHandle | null = null;
+
+  const syncInspectorAndVoiceLens = () => {
+    const active = tabManager.getActiveTab();
+    const report = tabManager.getActiveJudgeReport(voiceProject);
+    inspectorHandle?.update({
+      hasVoiceProject: voiceProject !== null,
+      voiceLensEnabled,
+      section: active ? sectionForDocument(active) : "all",
+      text: active?.content ?? "",
+      report,
+      building: buildingVoice,
+    });
+    editorHandle?.setVoiceLens({
+      enabled: voiceLensEnabled,
+      report,
+    });
+  };
 
   const renderActiveTabInEditor = () => {
     const active = tabManager.getActiveTab();
@@ -454,6 +520,7 @@ export function mountApp(
     updateDocStatus(active, active.content);
     updateCursorStatus(editorHandle.getCursor());
     saveBtn.setDisabled(active.readOnly);
+    syncInspectorAndVoiceLens();
   };
 
   const tabsHandle = createUiTabs({
@@ -521,8 +588,249 @@ export function mountApp(
   tabsHandle.element.appendChild(previewPane);
   main.appendChild(tabsHandle.element);
 
+  const jumpToRange = (from: number, to: number): boolean => {
+    const active = tabManager.getActiveTab();
+    if (!active || !editorHandle) {
+      return false;
+    }
+    if (viewMode !== "write") {
+      setViewMode("write");
+    }
+    return editorHandle.selectRange(from, to);
+  };
+
+  const jumpToWord = (word: string) => {
+    const query = word.trim();
+    const active = tabManager.getActiveTab();
+    if (!query || !active || !editorHandle) {
+      setStatus("Nothing to select");
+      return;
+    }
+    const excluded = findNonProseRanges(active.content);
+    const matches = findWordRanges(active.content, query, excluded);
+    if (matches.length === 0) {
+      setStatus(`No matches for ${query}`);
+      restoreDocumentFocus();
+      return;
+    }
+    const caret = editorHandle.view.state.selection.main.to;
+    const next = matches.find((m) => m.from > caret) ?? matches[0]!;
+    jumpToRange(next.from, next.to);
+  };
+
+  const jumpToExcerpt = (excerpt: string) => {
+    const trimmed = excerpt.trim();
+    const active = tabManager.getActiveTab();
+    if (!trimmed || !active || !editorHandle) {
+      return;
+    }
+    const excluded = findNonProseRanges(active.content);
+    const matches = findExcerptRanges(active.content, trimmed, excluded);
+    if (matches.length > 0) {
+      const caret = editorHandle.view.state.selection.main.to;
+      const next = matches.find((m) => m.from > caret) ?? matches[0]!;
+      jumpToRange(next.from, next.to);
+    } else {
+      jumpToWord(trimmed);
+    }
+  };
+
+  const jumpToCheck = (query: string, detail: string) => {
+    const trimmed = query.trim();
+    const active = tabManager.getActiveTab();
+    if (!active || !editorHandle) {
+      return;
+    }
+    const excluded = findNonProseRanges(active.content);
+    const matches =
+      trimmed.length > 0 ? findWordRanges(active.content, trimmed, excluded) : [];
+    if (matches.length > 0) {
+      jumpToRange(matches[0]!.from, matches[0]!.to);
+    } else {
+      const excerptMatches =
+        trimmed.length > 0 ? findExcerptRanges(active.content, trimmed, excluded) : [];
+      if (excerptMatches.length > 0) {
+        jumpToRange(excerptMatches[0]!.from, excerptMatches[0]!.to);
+      } else {
+        setStatus(detail.length > 0 ? detail : trimmed);
+        restoreDocumentFocus();
+      }
+    }
+  };
+
+  const jumpNextPlaceholder = (): boolean => {
+    const active = tabManager.getActiveTab();
+    if (!active || !editorHandle) {
+      setStatus("No placeholders");
+      return false;
+    }
+    const ranges = findPlaceholderRanges(active.content);
+    if (ranges.length === 0) {
+      setStatus("No placeholders");
+      restoreDocumentFocus();
+      return false;
+    }
+    const caret = editorHandle.view.state.selection.main.to;
+    const foundIdx = ranges.findIndex((r) => r.from > caret);
+    const index = foundIdx === -1 ? 0 : foundIdx;
+    const target = ranges[index]!;
+    if (jumpToRange(target.from, target.to)) {
+      setStatus(`Placeholder ${index + 1} of ${ranges.length}`);
+      return true;
+    }
+    return false;
+  };
+
+  const clearPendingJudgeTimer = () => {
+    if (judgeTimer !== null) {
+      clearTimeout(judgeTimer);
+      judgeTimer = null;
+    }
+  };
+
+  const judgeActiveTab = async (): Promise<JudgeTextResult | null> => {
+    clearPendingJudgeTimer();
+    if (destroyed || voiceProject === null) {
+      return null;
+    }
+    const active = tabManager.getActiveTab();
+    if (!active || !isJudgeTarget(active)) {
+      return null;
+    }
+
+    const project = voiceProject;
+    const docId = active.id;
+    const generation = active.generation;
+    const judgeEpoch = active.judgeEpoch;
+    const section = sectionForDocument(active);
+    const text = active.content;
+    const requestId = ++judgeRequestSeq;
+    tabManager.recordJudgeRequest(docId, requestId);
+
+    try {
+      const result = await client.judgeText({
+        project,
+        text,
+        ...(section !== "all" ? { section } : {}),
+      });
+      if (destroyed || !isValidJudgeResult(result)) {
+        return null;
+      }
+      const applied = tabManager.applyJudgeReport({
+        docId,
+        voiceProject: project,
+        requestId,
+        generation,
+        judgeEpoch,
+        section,
+        report: result,
+      });
+      if (applied && tabManager.getActiveTabId() === docId) {
+        syncInspectorAndVoiceLens();
+      }
+      return result;
+    } catch (error) {
+      if (!destroyed) {
+        const message = formatIpcError(error, active.title);
+        const errorReport: JudgeTextResult = { ok: false, error: message };
+        const applied = tabManager.applyJudgeReport({
+          docId,
+          voiceProject: project,
+          requestId,
+          generation,
+          judgeEpoch,
+          section,
+          report: errorReport,
+        });
+        if (applied && tabManager.getActiveTabId() === docId) {
+          syncInspectorAndVoiceLens();
+        }
+      }
+      return null;
+    }
+  };
+
+  const scheduleJudge = (delayMs: number = judgeDelayMs) => {
+    clearPendingJudgeTimer();
+    if (destroyed || voiceProject === null) {
+      return;
+    }
+    const active = tabManager.getActiveTab();
+    if (!active || !isJudgeTarget(active)) {
+      return;
+    }
+    judgeTimer = setTimeout(() => {
+      judgeTimer = null;
+      void judgeActiveTab();
+    }, delayMs);
+  };
+
+  const buildVoiceGuide = async () => {
+    if (destroyed || voiceProject === null || buildingVoice) {
+      return;
+    }
+    buildingVoice = true;
+    syncInspectorAndVoiceLens();
+    setStatus("Building voice guide…");
+    try {
+      await client.build({ project: voiceProject });
+      if (destroyed) {
+        return;
+      }
+      tabManager.invalidateVoiceAnalysis();
+      buildingVoice = false;
+      setStatus("Voice guide rebuilt");
+      syncInspectorAndVoiceLens();
+      await judgeActiveTab();
+    } catch (error) {
+      if (!destroyed) {
+        buildingVoice = false;
+        setStatus(formatIpcError(error, "voice guide"));
+        syncInspectorAndVoiceLens();
+      }
+    }
+  };
+
+  const inspector = createVoiceInspector({
+    onSectionChange: (section) => {
+      const active = tabManager.getActiveTab();
+      if (!active) {
+        return;
+      }
+      if (tabManager.setSectionOverride(active.id, section)) {
+        syncInspectorAndVoiceLens();
+        void judgeActiveTab();
+      }
+      restoreDocumentFocus();
+    },
+    onToggleVoiceLens: (enabled) => {
+      setVoiceLensEnabled(enabled);
+    },
+    onNextPlaceholder: () => {
+      jumpNextPlaceholder();
+    },
+    onBuildVoice: () => {
+      void buildVoiceGuide();
+    },
+    onJumpRange: (from, to) => {
+      jumpToRange(from, to);
+    },
+    onJumpWord: (word) => {
+      jumpToWord(word);
+    },
+    onJumpExcerpt: (excerpt) => {
+      jumpToExcerpt(excerpt);
+    },
+    onJumpCheck: (query, detail) => {
+      jumpToCheck(query, detail);
+    },
+  });
+  inspectorHandle = inspector;
+  inspector.setVisible(inspectorVisible);
+
   workspace.appendChild(sidebar);
   workspace.appendChild(main);
+  workspace.appendChild(inspector.element);
 
   // Status bar
   const statusBar = document.createElement("footer");
@@ -592,6 +900,8 @@ export function mountApp(
         if (wasDirty !== current.dirty) {
           syncTabsUi();
         }
+        syncInspectorAndVoiceLens();
+        scheduleJudge();
         if (current.backedByDisk) {
           lastSentContentByDoc.set(current.id, nextDoc);
           void client
@@ -705,6 +1015,7 @@ export function mountApp(
         syncTabsUi();
         if (tabManager.getActiveTabId() === conflict.docId) {
           renderActiveTabInEditor();
+          scheduleJudge();
         }
         conflictDialog.close();
         setStatus(`Reloaded ${conflict.title} from disk`);
@@ -835,11 +1146,17 @@ export function mountApp(
         syncTabsUi();
         if (tabManager.getActiveTabId() === tab.id) {
           renderActiveTabInEditor();
+          scheduleJudge();
         }
         setStatus(`${tab.title} updated on disk`);
         break;
       }
       case "workspaceChanged": {
+        if (event.voiceDataChanged) {
+          tabManager.invalidateVoiceAnalysis();
+          syncInspectorAndVoiceLens();
+          scheduleJudge();
+        }
         if (event.treeChanged || event.voiceDataChanged) {
           void refreshSidebarFromWatcher(event.treeChanged, event.voiceDataChanged);
         }
@@ -893,6 +1210,9 @@ export function mountApp(
       tabsHandle.select(next.id);
     }
     renderActiveTabInEditor();
+    if (!tabManager.getActiveJudgeReport(voiceProject)) {
+      scheduleJudge();
+    }
   };
 
   const closeTab = (tabId: string, closeOpts?: { force?: boolean }): boolean => {
@@ -970,6 +1290,8 @@ export function mountApp(
         ? `Workspace ready (${sessions.length} ${sessions.length === 1 ? "session" : "sessions"})`
         : "Workspace ready (plain Markdown)",
     );
+    syncInspectorAndVoiceLens();
+    scheduleJudge();
     return tree;
   };
 
@@ -1046,6 +1368,7 @@ export function mountApp(
           opened.readOnly ? `Opened ${opened.name} (read-only)` : `Opened ${opened.name}`,
         );
       }
+      scheduleJudge();
       return outcome;
     } catch (error) {
       setStatus(formatIpcError(error, path));
@@ -1088,6 +1411,7 @@ export function mountApp(
       if (!recovered) {
         setStatus(outcome.notice ?? `Opened session ${sessionOpts.sessionId}`);
       }
+      scheduleJudge();
       return outcome;
     } catch (error) {
       setStatus(formatIpcError(error, sessionOpts.sessionId));
@@ -1205,6 +1529,17 @@ export function mountApp(
     toolbar.setActive("toggle-sidebar", visible);
   };
 
+  const setInspectorVisible = (visible: boolean) => {
+    inspectorVisible = visible;
+    inspector.setVisible(visible);
+    toolbar.setActive("toggle-inspector", visible);
+  };
+
+  const setVoiceLensEnabled = (enabled: boolean) => {
+    voiceLensEnabled = enabled;
+    syncInspectorAndVoiceLens();
+  };
+
   const onWindowBlur = () => {
     if (hasDirtyDiskTabs()) {
       void flushAutosave("focusLoss");
@@ -1230,6 +1565,24 @@ export function mountApp(
     if (isMod && event.shiftKey && !event.altKey && event.key.toLowerCase() === "v") {
       event.preventDefault();
       setViewMode(viewMode === "preview" ? "write" : "preview");
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "j") {
+      event.preventDefault();
+      setInspectorVisible(!inspectorVisible);
+      return;
+    }
+    if (isMod && !event.shiftKey && !event.altKey && event.key.toLowerCase() === "l") {
+      event.preventDefault();
+      setVoiceLensEnabled(!voiceLensEnabled);
+      return;
+    }
+    if (
+      event.key === "F8" ||
+      (isMod && event.shiftKey && !event.altKey && (event.key === "." || event.key === ">"))
+    ) {
+      event.preventDefault();
+      jumpNextPlaceholder();
     }
   };
   shell.addEventListener("keydown", onKeyDown);
@@ -1238,11 +1591,13 @@ export function mountApp(
   updateDocStatus(firstTab, firstTab.content);
   updateCursorStatus(editor.getCursor());
   saveBtn.setDisabled(firstTab.readOnly);
+  syncInspectorAndVoiceLens();
 
   return {
     root: shell,
     editor,
     preview,
+    inspector,
     conflictDialog,
     getActiveTabId() {
       return tabManager.getActiveTabId();
@@ -1263,6 +1618,8 @@ export function mountApp(
     saveActiveTab,
     flushAutosave,
     setAutosaveEnabled,
+    judgeActiveTab,
+    jumpNextPlaceholder,
     bootstrapFromLaunch,
     getViewMode() {
       return viewMode;
@@ -1272,8 +1629,17 @@ export function mountApp(
     isSidebarVisible() {
       return sidebarVisible;
     },
+    setInspectorVisible,
+    isInspectorVisible() {
+      return inspectorVisible;
+    },
+    setVoiceLensEnabled,
+    isVoiceLensEnabled() {
+      return voiceLensEnabled;
+    },
     destroy() {
       destroyed = true;
+      clearPendingJudgeTimer();
       window.removeEventListener("blur", onWindowBlur);
       window.removeEventListener("beforeunload", onBeforeUnload);
       shell.removeEventListener("keydown", onKeyDown);
@@ -1284,6 +1650,7 @@ export function mountApp(
         void client.stopWatching().catch(() => {});
       }
       conflictDialog.destroy();
+      inspector.destroy();
       preview.destroy();
       editor.destroy();
       shell.remove();

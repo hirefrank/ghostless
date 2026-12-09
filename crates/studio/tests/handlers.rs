@@ -7,8 +7,9 @@ use ghostless_core::io::sha256_text;
 use ghostless_core::project::init_project;
 use ghostless_core::sessions::{finish_session, start_session};
 use ghostless_studio::{
-    FileKind, SaveFileRequest, StudioError, WorkspaceTreeNode, open_file, ping, resolve_project,
-    save_file, scan_workspace, sessions_list,
+    FileKind, NEEDS_BUILD_ERROR, SaveFileRequest, StatsCache, StudioError, StudioJudgeResponse,
+    WorkspaceTreeNode, build_voice_with_cache, judge_text_with_cache, open_file, ping,
+    resolve_project, save_file, scan_workspace, sessions_list,
 };
 use tempfile::TempDir;
 
@@ -432,4 +433,89 @@ fn sessions_list_reads_ghostless_core_sessions_and_sorts_editing_first() {
     let not_a_project = ws.root.join("drafts");
     let err = sessions_list(&not_a_project).unwrap_err();
     assert!(matches!(err, StudioError::Project { .. }));
+}
+
+#[test]
+fn judge_text_and_build_voice_use_mtime_cache_and_report_needs_build_and_stale() {
+    let ws = FixtureWorkspace::new();
+    let voice = ws.root.join("voice");
+    init_project(&voice, false, false).unwrap();
+    ws.write(
+        "voice/corpus/gold/notes/one.md",
+        "I keep the sentences short. I don't dress them up. And I leave room for the point.\n",
+    );
+
+    let mut cache = StatsCache::new();
+
+    // Before building, returns NeedsBuild without erroring.
+    let missing = judge_text_with_cache(&mut cache, &voice, "Short draft.", None).unwrap();
+    assert!(missing.is_needs_build());
+    assert_eq!(
+        serde_json::to_value(&missing).unwrap(),
+        serde_json::json!({
+            "needsBuild": true,
+            "error": NEEDS_BUILD_ERROR,
+        })
+    );
+    assert_eq!((cache.hits(), cache.misses()), (0, 0));
+
+    // In-process build produces voice-stats.json and invalidates cache.
+    let built = build_voice_with_cache(&mut cache, &voice).unwrap();
+    assert_eq!(built.gold_pieces, 1);
+
+    // First judge loads stats (1 miss); second judge with same mtime hits cache.
+    let first = judge_text_with_cache(
+        &mut cache,
+        &voice,
+        "We should delve into this seamless tapestry.",
+        None,
+    )
+    .unwrap();
+    let StudioJudgeResponse::Report(ref r1) = first else {
+        panic!("expected Report after build");
+    };
+    assert!(r1.report.banned.iter().any(|b| b.tell == "delve"));
+    assert_eq!(r1.available_sections, vec!["notes".to_string()]);
+    assert_eq!(r1.report.stale, Some(false));
+    assert_eq!((cache.hits(), cache.misses()), (0, 1));
+
+    let second = judge_text_with_cache(
+        &mut cache,
+        &voice,
+        "I keep it plain and short. I stop early.",
+        Some("notes"),
+    )
+    .unwrap();
+    let StudioJudgeResponse::Report(ref r2) = second else {
+        panic!("expected Report on second judge");
+    };
+    assert_eq!(r2.report.section, "notes");
+    assert_eq!((cache.hits(), cache.misses()), (1, 1));
+
+    // Adding a new corpus file marks the report stale.
+    ws.write(
+        "voice/corpus/gold/notes/two.md",
+        "A second note that makes voice-stats.json stale.\n",
+    );
+    let stale_resp = judge_text_with_cache(&mut cache, &voice, "Short draft.", None).unwrap();
+    let StudioJudgeResponse::Report(ref r3) = stale_resp else {
+        panic!("expected Report while stale");
+    };
+    assert_eq!(r3.report.stale, Some(true));
+
+    // Rebuilding clears the cache entry and resolves staleness.
+    let rebuilt = build_voice_with_cache(&mut cache, &voice).unwrap();
+    assert_eq!(rebuilt.gold_pieces, 2);
+    let fresh = judge_text_with_cache(&mut cache, &voice, "Short draft.", None).unwrap();
+    let StudioJudgeResponse::Report(ref r4) = fresh else {
+        panic!("expected Report after rebuild");
+    };
+    assert_eq!(r4.report.stale, Some(false));
+    assert_eq!(cache.misses(), 2);
+
+    // Unknown section returns StudioError::Project.
+    let bad_sec = judge_text_with_cache(&mut cache, &voice, "Short draft.", Some("unknown"));
+    assert!(matches!(bad_sec, Err(StudioError::Project { .. })));
+
+    let _ = ws.dir;
 }

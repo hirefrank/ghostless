@@ -11,6 +11,11 @@ import {
 } from "@codemirror/view";
 import { markdownDecorationsExtension } from "./markdown-decor.ts";
 import { markdownEditKeymap } from "./markdown-edit.ts";
+import {
+  setVoiceLensEffect,
+  voiceLensExtension,
+  type VoiceLensInput,
+} from "./voice-lens.ts";
 
 export interface CursorPosition {
   readonly line: number;
@@ -34,6 +39,8 @@ export interface MarkdownEditorHandle {
   getValue(): string;
   setValue(doc: string): void;
   setReadOnly(readOnly: boolean): void;
+  setVoiceLens(input: VoiceLensInput): void;
+  selectRange(from: number, to: number): boolean;
   getCursor(): CursorPosition;
   openSearch(): boolean;
   focus(): void;
@@ -75,6 +82,7 @@ export function createMarkdownEditor(
         ? { placeholderToken: options.placeholderToken }
         : {},
     ),
+    voiceLensExtension(),
     markdownEditKeymap(),
     keymap.of([...defaultKeymap, ...historyKeymap, ...searchKeymap]),
     readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly ?? false)),
@@ -124,6 +132,22 @@ export function createMarkdownEditor(
       view.dispatch({
         effects: readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
       });
+    },
+    setVoiceLens(input: VoiceLensInput) {
+      view.dispatch({
+        effects: setVoiceLensEffect.of(input),
+      });
+    },
+    selectRange(from: number, to: number) {
+      const docLen = view.state.doc.length;
+      const clampedFrom = Math.max(0, Math.min(from, docLen));
+      const clampedTo = Math.max(clampedFrom, Math.min(to, docLen));
+      view.dispatch({
+        selection: { anchor: clampedFrom, head: clampedTo },
+        effects: EditorView.scrollIntoView(clampedFrom, { y: "center" }),
+      });
+      view.focus();
+      return true;
     },
     getCursor() {
       return cursorFromState(view.state);
