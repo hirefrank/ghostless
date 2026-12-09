@@ -1,12 +1,13 @@
 //! `ghostless` command-line interface backed by `ghostless-core`.
 
+pub mod argparse;
 pub mod bridge;
 pub mod format;
 
 use std::env;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{self, Read};
+use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
 use clap::{ArgGroup, CommandFactory, Parser, Subcommand};
@@ -32,11 +33,28 @@ use ghostless_core::rules::{confirm_rule, reject_rule, retire_rule, rules_summar
 use ghostless_core::schema::{Kind, PyNumber, Tier};
 use ghostless_core::sessions::{finish_session, list_sessions, snapshot_session, start_session};
 
+const EPILOG: &str = "\
+Maintenance commands:
+  install-skills    Link skills into detected harnesses
+  update            Install the latest release and relink skills
+  doctor            Check Python, the launcher, the editor, and skill links
+  agents            List harnesses and skill directories
+  routing           Print a project-instruction snippet
+  reset             Remove installed skill links
+  uninstall         reset --data
+
+Disable the daily release check with GHOSTLESS_NO_UPDATE=1, GHOSTLESS_UPDATE_CHECK=0,
+~/.ghostless/config.json {\"updateCheck\": false}, or \"updateCheck\": false in the manifest.
+The check only GETs the public GitHub release. It does not send your writing.
+";
+
 #[derive(Debug, Parser)]
 #[command(
     name = "ghostless",
     about = "Measure a local writing corpus and judge drafts against that voice.",
-    disable_version_flag = true
+    after_help = EPILOG,
+    disable_version_flag = true,
+    disable_help_subcommand = true
 )]
 struct Cli {
     /// Print the version and exit
@@ -51,33 +69,44 @@ struct Cli {
 enum Command {
     /// Create a voice project directory and manifest
     Init {
+        /// Project directory (default: ./voice)
         directory: Option<PathBuf>,
+        /// Use the current directory
         #[arg(long)]
         here: bool,
+        /// Rewrite manifest defaults
         #[arg(long)]
         force: bool,
+        /// Do not create local Git history (ignore rules are still written)
         #[arg(long = "no-git")]
         no_git: bool,
     },
     /// Upgrade a v0.1 voice directory to the voice-data repository layout
     Migrate {
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
+        /// Do not create local Git history (ignore rules are still written)
         #[arg(long = "no-git")]
         no_git: bool,
     },
     /// Compute weighted stats and write voice-guide.md
     Build {
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
+        /// Print voice-stats.json
         #[arg(long)]
         json: bool,
     },
     /// Score a draft against the voice guide
     Judge {
+        /// Draft markdown file
         draft: PathBuf,
+        /// Use targets for this section
         #[arg(long)]
         section: Option<String>,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
         #[arg(long)]
@@ -85,153 +114,218 @@ enum Command {
     },
     /// Store a before/after edit and its provenance
     Learn {
+        /// Earlier draft (often the AI draft)
         #[arg(long)]
         before: PathBuf,
+        /// Writer's final
         #[arg(long)]
         after: PathBuf,
+        /// Section tag stored on the learned piece
         #[arg(long)]
         section: Option<String>,
-        #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
+        #[arg(
+            long,
+            default_value = "ai-first",
+            value_parser = ["ai-first", "writer-first"],
+            help = "ai-first: AI draft then the writer's edit (default). writer-first: the writer drafted first."
+        )]
         origin: String,
+        /// Model that wrote the first draft, when known
         #[arg(long)]
         model: Option<String>,
+        /// Tool or harness that produced the first draft, when known
         #[arg(long)]
         tool: Option<String>,
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Count this final as gold now instead of edited. Prints what that changes."
+        )]
         promote: bool,
+        /// YYYY-MM-DD (default: today, UTC)
         #[arg(long)]
         date: Option<String>,
-        #[arg(long = "check")]
+        #[arg(
+            long = "check",
+            value_name = "CHECK",
+            help = "Yes/no judgment from this edit that judge cannot see. Quote the span the edit added or cut. Inactive until you confirm it."
+        )]
         checks: Vec<String>,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Deliberately count a learned final as gold (or return it to edited)
     Promote {
+        /// Pair id under gold/, e.g. 2026-01-02-notes
         slug: String,
+        /// Move it back to the edited tier without deleting the edit receipt
         #[arg(long)]
         demote: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Capture an immutable draft and a working copy for a later finish
     Start {
+        /// Draft markdown file
         draft: PathBuf,
+        /// Section tag for the learned final
         #[arg(long)]
         section: Option<String>,
         #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
         origin: String,
-        #[arg(long = "source")]
+        /// Source reference; repeat as needed
+        #[arg(long = "source", value_name = "SOURCE")]
         sources: Vec<String>,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Start an edit session and open it in the desktop editor
     Edit {
+        /// Draft markdown file
         draft: PathBuf,
+        /// Section tag for the learned final
         #[arg(long)]
         section: Option<String>,
         #[arg(long, default_value = "ai-first", value_parser = ["ai-first", "writer-first"])]
         origin: String,
-        #[arg(long = "source")]
+        /// Source reference; repeat as needed
+        #[arg(long = "source", value_name = "SOURCE")]
         sources: Vec<String>,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Finalize an edit session and learn its changes once
     Finish {
-        #[arg(name = "FINAL")]
+        /// Final markdown file (default: session after.md)
+        #[arg(id = "final", value_name = "final")]
         final_path: Option<PathBuf>,
+        /// Session ID; optional if exactly one is unfinished
         #[arg(long)]
         session: Option<String>,
+        /// Short note about the edit
         #[arg(long)]
         note: Option<String>,
-        #[arg(long = "check")]
+        #[arg(
+            long = "check",
+            value_name = "CHECK",
+            help = "Yes/no judgment from this edit that judge cannot see. Quote the span the edit added or cut. Inactive until you confirm it."
+        )]
         checks: Vec<String>,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// List edit sessions
     Sessions {
-        #[arg(long)]
+        /// Open this session in the desktop editor
+        #[arg(long, value_name = "ID")]
         open: Option<String>,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Save working text and notes from JSON on stdin
     Snapshot {
+        /// Session ID
         #[arg(long)]
         session: String,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Append a confirmed editorial rule to STYLE.md or AUDIENCE.md
     #[command(group(ArgGroup::new("note_kind").required(true).args(["style", "audience"])))]
     Save {
+        /// Substantive rule (argument, evidence, structure, readiness): append to STYLE.md
         #[arg(long, conflicts_with = "audience")]
         style: Option<String>,
+        /// Reader note (situation, knowledge, wants, resistance): append to AUDIENCE.md
         #[arg(long, conflicts_with = "style")]
         audience: Option<String>,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Write one paste-ready voice guide
     Export {
-        #[arg(long)]
+        #[arg(
+            long,
+            help = "Also include a few short gold excerpts. Off by default; the export already contains targets, the ban list, signature phrases, per-section targets, and edit vocabulary."
+        )]
         excerpts: bool,
+        /// Output path (default: voice-guide.paste.md)
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Review, confirm, reject, or retire voice rules mined from your edits
     Rules {
+        /// list candidates (default), or decide one
         #[arg(default_value = "list", value_parser = ["list", "confirm", "reject", "retire"])]
         action: String,
+        /// Rule id, e.g. cut:delve, add:honestly, or struct:cut-em-dash
         rule_id: Option<String>,
+        /// Limit a confirmed rule to this section
         #[arg(long)]
         section: Option<String>,
+        /// Return a confirmed rule to every section
         #[arg(long = "global")]
         make_global: bool,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Review, confirm, or reject yes/no checks saved from an edit
     Checks {
+        /// list checks (default), confirm or reject one, or add one to a learned pair
         #[arg(default_value = "list", value_parser = ["list", "confirm", "reject", "add"])]
         action: String,
+        /// Check id or sentence, or for add, the gold pair slug
         target: Option<String>,
+        /// Check sentence from the edit (add only)
         #[arg(long)]
         text: Option<String>,
+        /// Limit a confirmed check to this section
         #[arg(long)]
         section: Option<String>,
+        /// Return a confirmed check to every section
         #[arg(long = "global")]
         make_global: bool,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
     /// Hold out part of the corpus and test whether judge scores track your edits
     Eval {
+        /// Edit pairs or gold pieces to hold out (default: about a third)
         #[arg(long, allow_hyphen_values = true)]
         holdout: Option<i64>,
+        /// Use leave-one-out cross-validation across all edit pairs (automatic for 3–30 pairs when --holdout is omitted)
         #[arg(long)]
         cv: bool,
+        /// Split seed (default: 0)
         #[arg(long, default_value_t = 0, allow_hyphen_values = true)]
         seed: i64,
         #[arg(long)]
         json: bool,
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
@@ -240,9 +334,13 @@ enum Command {
     /// Print the voice project directory
     Locate,
     /// Remember a voice project as the default (writes defaultProject to ~/.ghostless/config.json)
-    Use { directory: PathBuf },
+    Use {
+        /// Voice project directory
+        directory: PathBuf,
+    },
     /// Print suite, data, and project paths
     Which {
+        /// Voice project directory (default: search from cwd)
         #[arg(long)]
         project: Option<PathBuf>,
     },
@@ -257,12 +355,12 @@ where
     I: IntoIterator<Item = T>,
     T: Into<OsString> + Clone,
 {
-    let parsed = match Cli::try_parse_from(args) {
+    let raw_args: Vec<OsString> = args.into_iter().map(Into::into).collect();
+    let parsed = match Cli::try_parse_from(&raw_args) {
         Ok(cli) => cli,
         Err(err) => {
-            let code = err.exit_code();
-            let _ = err.print();
-            return code;
+            let root = Cli::command();
+            return argparse::handle_clap_error(&root, &err, &raw_args);
         }
     };
 
@@ -272,9 +370,9 @@ where
     }
 
     let Some(command) = parsed.command else {
-        let mut cmd = Cli::command();
-        let _ = cmd.print_help();
-        println!();
+        let root = Cli::command();
+        let help = argparse::render_help(&root, "ghostless");
+        let _ = io::stdout().write_all(help.as_bytes());
         return 0;
     };
 
@@ -867,8 +965,12 @@ fn cmd_sessions(
 fn cmd_snapshot(project: Option<&Path>, session: &str) -> Result<i32, CoreError> {
     let mut raw = String::new();
     io::stdin().read_to_string(&mut raw)?;
-    let payload: Value = serde_json::from_str(&raw)
-        .map_err(|exc| CoreError::project(format!("Snapshot input is not JSON: {exc}")))?;
+    let payload: Value = serde_json::from_str(&raw).map_err(|exc| {
+        CoreError::project(format!(
+            "Snapshot input is not JSON: {}",
+            bridge::python_json_decode_error(&raw, &exc)
+        ))
+    })?;
     let Some(obj) = payload.as_object() else {
         return Err(CoreError::project(
             "Snapshot input must contain string `after` and `notes` fields.",

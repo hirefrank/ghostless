@@ -96,8 +96,13 @@ fn read_object(path: &Path) -> Result<Map<String, Value>, CoreError> {
     let bytes = fs::read(path)?;
     let raw = String::from_utf8(bytes)
         .map_err(|exc| CoreError::project(format!("Cannot read {}: {exc}", path.display())))?;
-    let data: Value = serde_json::from_str(&raw)
-        .map_err(|exc| CoreError::project(format!("Cannot read {}: {exc}", path.display())))?;
+    let data: Value = serde_json::from_str(&raw).map_err(|exc| {
+        CoreError::project(format!(
+            "Cannot read {}: {}",
+            path.display(),
+            python_json_decode_error(&raw, &exc)
+        ))
+    })?;
     match data {
         Value::Object(map) => Ok(map),
         _ => Err(CoreError::project(format!(
@@ -606,6 +611,280 @@ fn encode_err(id: Value, error: String) -> String {
     })
 }
 
+/// Format a `serde_json` parse failure using CPython `json.JSONDecodeError`
+/// wording and `(line, column, char)` Unicode scalar positions.
+///
+/// Mirrors CPython's `json.loads(..., parse_constant=_reject_constant)` for the
+/// standard error classes (BOM, expecting value/property/colon/comma, extra
+/// data, unterminated string, invalid escape / `\uXXXX` / control char, and
+/// `NaN`/`Infinity`/`-Infinity`). Falls back to `serde_json`'s error string
+/// if the diagnostic scanner cannot pinpoint a syntax error.
+pub fn python_json_decode_error(input: &str, fallback: &serde_json::Error) -> String {
+    let chars: Vec<char> = input.chars().collect();
+    match diagnose_json(&chars) {
+        Err(msg) => msg,
+        Ok(()) => fallback.to_string(),
+    }
+}
+
+const MAX_JSON_DIAGNOSE_DEPTH: usize = 512;
+
+fn diagnose_json(chars: &[char]) -> Result<(), String> {
+    if chars.first() == Some(&'\u{feff}') {
+        return Err(fmt_json_err(
+            "Unexpected UTF-8 BOM (decode using utf-8-sig)",
+            chars,
+            0,
+        ));
+    }
+    let mut pos = 0usize;
+    skip_json_ws(chars, &mut pos);
+    scan_json_value(chars, &mut pos, 0)?;
+    skip_json_ws(chars, &mut pos);
+    if pos < chars.len() {
+        return Err(fmt_json_err("Extra data", chars, pos));
+    }
+    Ok(())
+}
+
+fn fmt_json_err(msg: &str, chars: &[char], pos: usize) -> String {
+    let clamped = pos.min(chars.len());
+    let mut lineno = 1usize;
+    let mut last_nl: Option<usize> = None;
+    for (idx, &ch) in chars[..clamped].iter().enumerate() {
+        if ch == '\n' {
+            lineno += 1;
+            last_nl = Some(idx);
+        }
+    }
+    let colno = match last_nl {
+        Some(nl) => clamped - nl,
+        None => clamped + 1,
+    };
+    format!("{msg}: line {lineno} column {colno} (char {clamped})")
+}
+
+fn skip_json_ws(chars: &[char], pos: &mut usize) {
+    while *pos < chars.len() && matches!(chars[*pos], ' ' | '\t' | '\n' | '\r') {
+        *pos += 1;
+    }
+}
+
+fn starts_with_chars(chars: &[char], pos: usize, literal: &str) -> bool {
+    for (idx, expected) in (pos..).zip(literal.chars()) {
+        if chars.get(idx) != Some(&expected) {
+            return false;
+        }
+    }
+    true
+}
+
+fn scan_json_value(chars: &[char], pos: &mut usize, depth: usize) -> Result<(), String> {
+    if depth > MAX_JSON_DIAGNOSE_DEPTH {
+        return Err("maximum recursion depth exceeded".to_string());
+    }
+    let Some(&ch) = chars.get(*pos) else {
+        return Err(fmt_json_err("Expecting value", chars, *pos));
+    };
+    match ch {
+        '"' => scan_json_string(chars, pos),
+        '{' => scan_json_object(chars, pos, depth + 1),
+        '[' => scan_json_array(chars, pos, depth + 1),
+        't' if starts_with_chars(chars, *pos, "true") => {
+            *pos += 4;
+            Ok(())
+        }
+        'f' if starts_with_chars(chars, *pos, "false") => {
+            *pos += 5;
+            Ok(())
+        }
+        'n' if starts_with_chars(chars, *pos, "null") => {
+            *pos += 4;
+            Ok(())
+        }
+        'N' if starts_with_chars(chars, *pos, "NaN") => {
+            Err("Invalid JSON constant: NaN".to_string())
+        }
+        'I' if starts_with_chars(chars, *pos, "Infinity") => {
+            Err("Invalid JSON constant: Infinity".to_string())
+        }
+        '-' if starts_with_chars(chars, *pos, "-Infinity") => {
+            Err("Invalid JSON constant: -Infinity".to_string())
+        }
+        '-' | '0'..='9' => scan_json_number(chars, pos),
+        _ => Err(fmt_json_err("Expecting value", chars, *pos)),
+    }
+}
+
+fn scan_json_object(chars: &[char], pos: &mut usize, depth: usize) -> Result<(), String> {
+    *pos += 1; // '{'
+    skip_json_ws(chars, pos);
+    if chars.get(*pos) == Some(&'}') {
+        *pos += 1;
+        return Ok(());
+    }
+    loop {
+        if chars.get(*pos) != Some(&'"') {
+            return Err(fmt_json_err(
+                "Expecting property name enclosed in double quotes",
+                chars,
+                *pos,
+            ));
+        }
+        scan_json_string(chars, pos)?;
+        skip_json_ws(chars, pos);
+        if chars.get(*pos) != Some(&':') {
+            return Err(fmt_json_err("Expecting ':' delimiter", chars, *pos));
+        }
+        *pos += 1;
+        skip_json_ws(chars, pos);
+        scan_json_value(chars, pos, depth)?;
+        skip_json_ws(chars, pos);
+        match chars.get(*pos) {
+            Some(&'}') => {
+                *pos += 1;
+                return Ok(());
+            }
+            Some(&',') => {
+                *pos += 1;
+                skip_json_ws(chars, pos);
+            }
+            _ => return Err(fmt_json_err("Expecting ',' delimiter", chars, *pos)),
+        }
+    }
+}
+
+fn scan_json_array(chars: &[char], pos: &mut usize, depth: usize) -> Result<(), String> {
+    *pos += 1; // '['
+    skip_json_ws(chars, pos);
+    if chars.get(*pos) == Some(&']') {
+        *pos += 1;
+        return Ok(());
+    }
+    loop {
+        scan_json_value(chars, pos, depth)?;
+        skip_json_ws(chars, pos);
+        match chars.get(*pos) {
+            Some(&']') => {
+                *pos += 1;
+                return Ok(());
+            }
+            Some(&',') => {
+                *pos += 1;
+                skip_json_ws(chars, pos);
+            }
+            _ => return Err(fmt_json_err("Expecting ',' delimiter", chars, *pos)),
+        }
+    }
+}
+
+fn scan_json_string(chars: &[char], pos: &mut usize) -> Result<(), String> {
+    let start = *pos;
+    *pos += 1; // opening '"'
+    while *pos < chars.len() {
+        let ch = chars[*pos];
+        if ch == '"' {
+            *pos += 1;
+            return Ok(());
+        }
+        if (ch as u32) < 0x20 {
+            return Err(fmt_json_err("Invalid control character at", chars, *pos));
+        }
+        if ch == '\\' {
+            let esc_pos = *pos;
+            *pos += 1;
+            let Some(&esc) = chars.get(*pos) else {
+                return Err(fmt_json_err(
+                    "Unterminated string starting at",
+                    chars,
+                    start,
+                ));
+            };
+            match esc {
+                '"' | '\\' | '/' | 'b' | 'f' | 'n' | 'r' | 't' => {
+                    *pos += 1;
+                }
+                'u' => {
+                    let u_pos = *pos;
+                    let code = scan_u4(chars, u_pos)?;
+                    *pos = u_pos + 5;
+                    if (0xD800..=0xDBFF).contains(&code)
+                        && chars.get(*pos) == Some(&'\\')
+                        && chars.get(*pos + 1) == Some(&'u')
+                    {
+                        let low_u_pos = *pos + 1;
+                        let _ = scan_u4(chars, low_u_pos)?;
+                        *pos = low_u_pos + 5;
+                    }
+                }
+                _ => return Err(fmt_json_err("Invalid \\escape", chars, esc_pos)),
+            }
+        } else {
+            *pos += 1;
+        }
+    }
+    Err(fmt_json_err(
+        "Unterminated string starting at",
+        chars,
+        start,
+    ))
+}
+
+fn scan_u4(chars: &[char], u_pos: usize) -> Result<u16, String> {
+    // CPython's `_json.c` requires 4 hex digits plus room for at least one
+    // remaining character (the closing quote).
+    if u_pos + 5 >= chars.len() {
+        return Err(fmt_json_err("Invalid \\uXXXX escape", chars, u_pos));
+    }
+    let mut value = 0u16;
+    for &c in &chars[u_pos + 1..u_pos + 5] {
+        let Some(digit) = c.to_digit(16) else {
+            return Err(fmt_json_err("Invalid \\uXXXX escape", chars, u_pos));
+        };
+        value = (value << 4) | (digit as u16);
+    }
+    Ok(value)
+}
+
+fn scan_json_number(chars: &[char], pos: &mut usize) -> Result<(), String> {
+    let start = *pos;
+    let mut p = *pos;
+    if chars.get(p) == Some(&'-') {
+        p += 1;
+    }
+    match chars.get(p) {
+        Some(&'0') => p += 1,
+        Some(&c) if ('1'..='9').contains(&c) => {
+            p += 1;
+            while chars.get(p).is_some_and(char::is_ascii_digit) {
+                p += 1;
+            }
+        }
+        _ => return Err(fmt_json_err("Expecting value", chars, start)),
+    }
+    if chars.get(p) == Some(&'.') && chars.get(p + 1).is_some_and(char::is_ascii_digit) {
+        p += 2;
+        while chars.get(p).is_some_and(char::is_ascii_digit) {
+            p += 1;
+        }
+    }
+    if matches!(chars.get(p), Some(&'e' | &'E')) {
+        let mut ep = p + 1;
+        if matches!(chars.get(ep), Some(&'+' | &'-')) {
+            ep += 1;
+        }
+        if chars.get(ep).is_some_and(char::is_ascii_digit) {
+            ep += 1;
+            while chars.get(ep).is_some_and(char::is_ascii_digit) {
+                ep += 1;
+            }
+            p = ep;
+        }
+    }
+    *pos = p;
+    Ok(())
+}
+
 /// Read UTF-8 NDJSON requests from stdin until EOF and flush each UTF-8 response line.
 pub fn serve_stdio() -> i32 {
     let stdin = io::stdin();
@@ -623,7 +902,7 @@ pub fn serve_stdio() -> i32 {
                 let response = match std::str::from_utf8(&buf) {
                     Ok(line) => match serde_json::from_str::<Value>(line) {
                         Ok(val) => worker.handle_value(val),
-                        Err(err) => encode_err(Value::Null, err.to_string()),
+                        Err(err) => encode_err(Value::Null, python_json_decode_error(line, &err)),
                     },
                     Err(err) => encode_err(Value::Null, err.to_string()),
                 };

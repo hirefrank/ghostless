@@ -7,6 +7,7 @@ bridge_judge_text
 bridge_judge_text_needs_build
 bridge_judge_text_section
 bridge_judge_text_stale
+bridge_malformed_json
 bridge_ping
 bridge_protocol_errors
 bridge_resolve_project
@@ -23,6 +24,9 @@ error_corrupt_manifest_bad_fail_under
 error_corrupt_manifest_bad_kind
 error_corrupt_manifest_json
 error_corrupt_stats_non_object
+error_missing_judge_arg
+error_save_missing_flag
+error_unknown_command
 eval_edits_confirmed_checks_text
 eval_edits_cv_json
 eval_edits_cv_text
@@ -42,6 +46,7 @@ export_default
 export_excerpts
 export_stale
 finish_session_json
+help
 init_dir_and_here_error
 init_empty_dir
 init_existing_error
