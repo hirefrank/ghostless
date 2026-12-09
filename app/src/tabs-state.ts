@@ -1,4 +1,4 @@
-import type { FileKind } from "./ipc.ts";
+import type { ExternalConflictInfo, FileKind } from "./ipc.ts";
 
 /**
  * Pure tab ownership and document lifecycle state enforcing `AGENTS.md` and
@@ -35,6 +35,8 @@ export interface DocumentTab {
   mirrorPath: string | null;
   sessionLocalOnly: boolean;
   lastSaveError: string | null;
+  externalConflict: ExternalConflictInfo | null;
+  previousExternalContent: string | null;
 }
 
 export interface InitialTabInput {
@@ -167,6 +169,8 @@ export class TabManager {
           requestedMirror !== null &&
           !canClaimMirror,
         lastSaveError: null,
+        externalConflict: null,
+        previousExternalContent: null,
       };
       this.tabs.push(tab);
     }
@@ -249,6 +253,8 @@ export class TabManager {
       mirrorPath: null,
       sessionLocalOnly: false,
       lastSaveError: null,
+      externalConflict: null,
+      previousExternalContent: null,
     };
 
     this.tabs.push(tab);
@@ -296,6 +302,8 @@ export class TabManager {
       mirrorPath,
       sessionLocalOnly,
       lastSaveError: null,
+      externalConflict: null,
+      previousExternalContent: null,
     };
 
     this.tabs.push(tab);
@@ -366,6 +374,65 @@ export class TabManager {
     tab.diskSha256 = newSha256;
     tab.dirty = tab.content !== tab.savedContent;
     tab.lastSaveError = null;
+    tab.externalConflict = null;
+  }
+
+  /**
+   * Record an external on-disk conflict without discarding the user's dirty buffer.
+   */
+  setExternalConflict(tabId: string, conflict: ExternalConflictInfo): void {
+    const tab = this.getTab(tabId);
+    if (!tab) {
+      return;
+    }
+    tab.externalConflict = conflict;
+  }
+
+  /**
+   * Clear an active external conflict (e.g. after Keep Mine, Reload, or external revert).
+   */
+  clearExternalConflict(tabId: string): void {
+    const tab = this.getTab(tabId);
+    if (!tab) {
+      return;
+    }
+    tab.externalConflict = null;
+  }
+
+  /**
+   * Acknowledge an observed disk SHA-256 (Keep Mine) so the next save replaces disk.
+   */
+  acknowledgeExternalDiskHash(tabId: string, diskSha256: string): void {
+    const tab = this.getTab(tabId);
+    if (!tab) {
+      return;
+    }
+    tab.diskSha256 = diskSha256;
+    tab.externalConflict = null;
+    tab.lastSaveError = null;
+  }
+
+  /**
+   * Replace a tab's buffer with external disk content (clean reload or Reload from Disk).
+   */
+  applyExternalReload(
+    tabId: string,
+    diskContent: string,
+    diskSha256: string,
+    previousContent?: string,
+  ): boolean {
+    const tab = this.getTab(tabId);
+    if (!tab) {
+      return false;
+    }
+    tab.previousExternalContent = previousContent ?? tab.content;
+    tab.content = diskContent;
+    tab.savedContent = diskContent;
+    tab.diskSha256 = diskSha256;
+    tab.dirty = false;
+    tab.lastSaveError = null;
+    tab.externalConflict = null;
+    return true;
   }
 
   /**

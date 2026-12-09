@@ -1,9 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
+import { listen, type UnlistenFn } from "@tauri-apps/api/event";
 
 /**
- * Rust Tauri IPC command names mirroring `crates/studio` (workspace/file + core
- * in-process handlers), `crates/cli/src/bridge.rs` (14 core methods), and
- * startup state (`get_launch_options` from `src-tauri/src/main.rs`).
+ * Rust Tauri IPC command names mirroring `crates/studio` (workspace/file,
+ * autosave/recovery/watcher, and core in-process handlers), `crates/cli/src/bridge.rs`
+ * (14 core methods), and startup state (`get_launch_options` from `src-tauri/src/main.rs`).
  */
 export const IPC_COMMANDS = {
   getLaunchOptions: "get_launch_options",
@@ -12,6 +13,16 @@ export const IPC_COMMANDS = {
   scanWorkspace: "scan_workspace",
   openFile: "open_file",
   saveFile: "save_file",
+  registerDocument: "register_document",
+  unregisterDocument: "unregister_document",
+  documentChanged: "document_changed",
+  flushAutosave: "flush_autosave",
+  setAutosaveEnabled: "set_autosave_enabled",
+  checkRecovery: "check_recovery",
+  clearRecovery: "clear_recovery",
+  startWatching: "start_watching",
+  stopWatching: "stop_watching",
+  resolveExternalConflict: "resolve_external_conflict",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -24,6 +35,11 @@ export const IPC_COMMANDS = {
   checksDecide: "checks_decide",
   saveNote: "save_note",
   promote: "promote",
+} as const;
+
+export const STUDIO_EVENTS = {
+  event: "studio:event",
+  closeBlocked: "studio:close-blocked",
 } as const;
 
 export type IpcCommandName = (typeof IPC_COMMANDS)[keyof typeof IPC_COMMANDS];
@@ -130,6 +146,153 @@ export interface SaveFileResult {
   readonly sha256: string;
   readonly bytesWritten: number;
 }
+
+export type FlushReason = "focusLoss" | "closeRequested" | "tabSwitch" | "manual";
+
+export type ConflictResolution = "keepMine" | "reloadFromDisk" | "compare";
+
+export interface ExternalConflictInfo {
+  readonly docId: string;
+  readonly path: string;
+  readonly title: string;
+  readonly localContent: string;
+  readonly diskContent: string;
+  readonly expectedSha256: string;
+  readonly diskSha256: string;
+}
+
+export interface DocumentRegistrationParams {
+  readonly docId: string;
+  readonly path: string;
+  readonly title: string;
+  readonly content: string;
+  readonly sha256: string;
+  readonly readOnly?: boolean;
+  readonly workspaceRoot?: string;
+  readonly voiceProject?: string;
+  readonly sessionId?: string;
+  readonly notes?: string;
+  readonly mirrorPath?: string;
+  readonly mirrorExpectedSha256?: string;
+}
+
+export interface DocumentChangedParams {
+  readonly docId: string;
+  readonly content: string;
+  readonly notes?: string;
+}
+
+export interface DocumentChangeAck {
+  readonly docId: string;
+  readonly accepted: boolean;
+  readonly generation: number;
+  readonly dirty: boolean;
+  readonly autosaveDelayMs?: number;
+  readonly recoveryDelayMs?: number;
+}
+
+export interface RecoveryEntry {
+  readonly path: string;
+  readonly recoveryPath: string;
+  readonly isSession: boolean;
+  readonly content: string;
+  readonly notes?: string;
+  readonly sha256: string;
+}
+
+export interface CheckRecoveryParams {
+  readonly path: string;
+  readonly isSession?: boolean;
+}
+
+export interface StartWatchingParams {
+  readonly workspaceRoot?: string;
+  readonly voiceProject?: string;
+}
+
+export interface ResolveExternalConflictParams {
+  readonly docId: string;
+  readonly resolution: ConflictResolution;
+}
+
+export interface ConflictResolveResult {
+  readonly docId: string;
+  readonly resolution: ConflictResolution;
+  readonly content: string;
+  readonly sha256: string;
+  readonly localContent?: string;
+  readonly diskContent?: string;
+  readonly dirty: boolean;
+  readonly saved: boolean;
+}
+
+export type StudioEvent =
+  | {
+      readonly kind: "saved";
+      readonly docId: string;
+      readonly path: string;
+      readonly generation: number;
+      readonly sha256: string;
+      readonly bytesWritten: number;
+      readonly mirrored: boolean;
+      readonly warning?: string;
+    }
+  | {
+      readonly kind: "saveFailed";
+      readonly docId: string;
+      readonly path: string;
+      readonly generation: number;
+      readonly error: StudioIpcError;
+    }
+  | {
+      readonly kind: "recoveryWritten";
+      readonly docId: string;
+      readonly path: string;
+      readonly recoveryPath: string;
+    }
+  | {
+      readonly kind: "recoveryFailed";
+      readonly docId: string;
+      readonly path: string;
+      readonly message: string;
+    }
+  | {
+      readonly kind: "externalConflict";
+      readonly conflict: ExternalConflictInfo;
+    }
+  | {
+      readonly kind: "conflictCleared";
+      readonly docId: string;
+      readonly path: string;
+    }
+  | {
+      readonly kind: "cleanReload";
+      readonly docId: string;
+      readonly path: string;
+      readonly content: string;
+      readonly sha256: string;
+      readonly previousContent: string;
+    }
+  | {
+      readonly kind: "workspaceChanged";
+      readonly generation: number;
+      readonly treeChanged: boolean;
+      readonly voiceDataChanged: boolean;
+    };
+
+export interface FlushReport {
+  readonly reason: FlushReason;
+  readonly savedDocIds: readonly string[];
+  readonly recoveryDocIds: readonly string[];
+  readonly failedDocIds: readonly string[];
+  readonly blockedClose: boolean;
+  readonly events: readonly StudioEvent[];
+}
+
+export type StudioEventSubscriber = (
+  eventName: string,
+  handler: (payload: unknown) => void,
+) => Promise<UnlistenFn>;
 
 export type StudioIpcErrorCode =
   | "project"
@@ -290,6 +453,20 @@ export interface IpcClient {
   scanWorkspace(params: ScanWorkspaceParams): Promise<WorkspaceTreeResult>;
   openFile(params: OpenFileParams): Promise<OpenFileResult>;
   saveFile(params: SaveFileParams): Promise<SaveFileResult>;
+  registerDocument(registration: DocumentRegistrationParams): Promise<void>;
+  unregisterDocument(params: { readonly docId: string }): Promise<boolean>;
+  documentChanged(params: DocumentChangedParams): Promise<DocumentChangeAck>;
+  flushAutosave(params?: { readonly reason?: FlushReason }): Promise<FlushReport>;
+  setAutosaveEnabled(params: { readonly enabled: boolean }): Promise<boolean>;
+  checkRecovery(params: CheckRecoveryParams): Promise<RecoveryEntry | null>;
+  clearRecovery(params: CheckRecoveryParams): Promise<boolean>;
+  startWatching(params: StartWatchingParams): Promise<number>;
+  stopWatching(): Promise<void>;
+  resolveExternalConflict(
+    params: ResolveExternalConflictParams,
+  ): Promise<ConflictResolveResult>;
+  onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
+  onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
   sessionsList(params: ProjectScopedParams): Promise<readonly SessionSummary[]>;
   sessionStart(params: SessionStartParams): Promise<Record<string, unknown>>;
@@ -306,7 +483,21 @@ export interface IpcClient {
   promote(params: PromoteParams): Promise<Record<string, unknown>>;
 }
 
-export function createIpcClient(invoker: IpcInvoker = invoke): IpcClient {
+const defaultEventSubscriber: StudioEventSubscriber = async (eventName, handler) => {
+  try {
+    return await listen(eventName, (event) => {
+      handler(event.payload);
+    });
+  } catch {
+    // Outside a Tauri WebView (e.g. Vite browser preview or headless tests).
+    return () => {};
+  }
+};
+
+export function createIpcClient(
+  invoker: IpcInvoker = invoke,
+  subscribe: StudioEventSubscriber = defaultEventSubscriber,
+): IpcClient {
   return {
     getLaunchOptions() {
       return invoker(IPC_COMMANDS.getLaunchOptions) as Promise<LaunchOptionsResult>;
@@ -351,6 +542,96 @@ export function createIpcClient(invoker: IpcInvoker = invoke): IpcClient {
           force: params.force,
         }),
       ) as Promise<SaveFileResult>;
+    },
+    registerDocument(registration) {
+      return invoker(IPC_COMMANDS.registerDocument, {
+        registration: compactRecord({
+          docId: registration.docId,
+          path: registration.path,
+          title: registration.title,
+          content: registration.content,
+          sha256: registration.sha256,
+          readOnly: registration.readOnly,
+          workspaceRoot: registration.workspaceRoot,
+          voiceProject: registration.voiceProject,
+          sessionId: registration.sessionId,
+          notes: registration.notes,
+          mirrorPath: registration.mirrorPath,
+          mirrorExpectedSha256: registration.mirrorExpectedSha256,
+        }),
+      }) as Promise<void>;
+    },
+    unregisterDocument(params) {
+      return invoker(IPC_COMMANDS.unregisterDocument, {
+        docId: params.docId,
+      }) as Promise<boolean>;
+    },
+    documentChanged(params) {
+      return invoker(
+        IPC_COMMANDS.documentChanged,
+        compactRecord({
+          docId: params.docId,
+          content: params.content,
+          notes: params.notes,
+        }),
+      ) as Promise<DocumentChangeAck>;
+    },
+    flushAutosave(params = {}) {
+      return invoker(
+        IPC_COMMANDS.flushAutosave,
+        compactRecord({ reason: params.reason }),
+      ) as Promise<FlushReport>;
+    },
+    setAutosaveEnabled(params) {
+      return invoker(IPC_COMMANDS.setAutosaveEnabled, {
+        enabled: params.enabled,
+      }) as Promise<boolean>;
+    },
+    checkRecovery(params) {
+      return invoker(
+        IPC_COMMANDS.checkRecovery,
+        compactRecord({
+          path: params.path,
+          isSession: params.isSession,
+        }),
+      ) as Promise<RecoveryEntry | null>;
+    },
+    clearRecovery(params) {
+      return invoker(
+        IPC_COMMANDS.clearRecovery,
+        compactRecord({
+          path: params.path,
+          isSession: params.isSession,
+        }),
+      ) as Promise<boolean>;
+    },
+    startWatching(params) {
+      return invoker(
+        IPC_COMMANDS.startWatching,
+        compactRecord({
+          workspaceRoot: params.workspaceRoot,
+          voiceProject: params.voiceProject,
+        }),
+      ) as Promise<number>;
+    },
+    stopWatching() {
+      return invoker(IPC_COMMANDS.stopWatching) as Promise<void>;
+    },
+    resolveExternalConflict(params) {
+      return invoker(IPC_COMMANDS.resolveExternalConflict, {
+        docId: params.docId,
+        resolution: params.resolution,
+      }) as Promise<ConflictResolveResult>;
+    },
+    onStudioEvent(handler) {
+      return subscribe(STUDIO_EVENTS.event, (payload) => {
+        handler(payload as StudioEvent);
+      });
+    },
+    onCloseBlocked(handler) {
+      return subscribe(STUDIO_EVENTS.closeBlocked, (payload) => {
+        handler(payload as FlushReport);
+      });
     },
     judgeText(params) {
       return invoker(

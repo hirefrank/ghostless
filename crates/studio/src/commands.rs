@@ -12,6 +12,7 @@ use serde_json::{Map, Value};
 
 use crate::error::StudioError;
 use crate::fs_policy::{FileKind, file_kind, is_contained_in, is_protected_voice_path};
+use crate::recovery::{default_lock_dir, with_path_lock};
 use crate::workspace::{WorkspaceTree, scan_workspace_tree};
 
 /// Response for `ping`.
@@ -236,16 +237,28 @@ pub fn open_file(
     })
 }
 
-/// Atomically save UTF-8 text to a file with path-protection, containment, and
-/// SHA-256 external-conflict checking.
+/// Atomically save UTF-8 text to a file with path-protection, containment,
+/// advisory locking (`std::fs::File::lock`), and SHA-256 external-conflict checking.
 ///
 /// Mirrors `editor/src/worker.rs::execute_write_op` and `write_workspace_file`:
 /// - Always rejects protected Ghostless voice paths (even when `force` is `true`).
 /// - Enforces workspace containment when `workspace_root` is supplied.
+/// - Holds an exclusive OS advisory lock (`File::lock`) across the SHA-256
+///   conflict check and `atomic_write_text` rename so concurrent CLI and Studio
+///   writers cannot interleave between check and write.
 /// - When `expected_sha256` is non-empty and `!force`, hashes the current on-disk
 ///   contents (or `""` if missing) and returns `StudioError::Conflict` on mismatch.
-/// - Writes atomically via `ghostless_core::io::atomic_write_text`.
 pub fn save_file(request: &SaveFileRequest) -> Result<SaveFileResponse, StudioError> {
+    let lock_dir = default_lock_dir();
+    save_file_with_lock_dir(request, &lock_dir)
+}
+
+/// Like [`save_file`], using an explicit advisory `lock_dir` (for deterministic tests
+/// and `AutosaveManager` instances with custom data directories).
+pub fn save_file_with_lock_dir(
+    request: &SaveFileRequest,
+    lock_dir: &Path,
+) -> Result<SaveFileResponse, StudioError> {
     let expanded = expanduser(&request.path);
 
     if let Some(root) = request.workspace_root.as_deref() {
@@ -265,40 +278,42 @@ pub fn save_file(request: &SaveFileRequest) -> Result<SaveFileResponse, StudioEr
         )));
     }
 
-    if !request.force
-        && let Some(expected) = request
-            .expected_sha256
-            .as_deref()
-            .filter(|hash| !hash.is_empty())
-    {
-        let current = if expanded.is_file() {
-            let disk_text = fs::read_to_string(&expanded).map_err(|err| {
-                StudioError::io(format!("Cannot read {}: {err}", expanded.display()))
-            })?;
-            sha256_text(&disk_text)
-        } else {
-            String::new()
-        };
-        if current != expected {
-            return Err(StudioError::conflict(
-                format!(
-                    "File changed on disk since it was last loaded: {}",
-                    expanded.display()
-                ),
-                expected,
-                current,
-            ));
+    with_path_lock(lock_dir, &expanded, || {
+        if !request.force
+            && let Some(expected) = request
+                .expected_sha256
+                .as_deref()
+                .filter(|hash| !hash.is_empty())
+        {
+            let current = if expanded.is_file() {
+                let disk_text = fs::read_to_string(&expanded).map_err(|err| {
+                    StudioError::io(format!("Cannot read {}: {err}", expanded.display()))
+                })?;
+                sha256_text(&disk_text)
+            } else {
+                String::new()
+            };
+            if current != expected {
+                return Err(StudioError::conflict(
+                    format!(
+                        "File changed on disk since it was last loaded: {}",
+                        expanded.display()
+                    ),
+                    expected,
+                    current,
+                ));
+            }
         }
-    }
 
-    atomic_write_text(&expanded, &request.content)?;
-    let canonical = expanded.canonicalize().unwrap_or(expanded);
-    let sha256 = sha256_text(&request.content);
+        atomic_write_text(&expanded, &request.content)?;
+        let canonical = expanded.canonicalize().unwrap_or_else(|_| expanded.clone());
+        let sha256 = sha256_text(&request.content);
 
-    Ok(SaveFileResponse {
-        path: canonical.to_string_lossy().into_owned(),
-        sha256,
-        bytes_written: request.content.len(),
+        Ok(SaveFileResponse {
+            path: canonical.to_string_lossy().into_owned(),
+            sha256,
+            bytes_written: request.content.len(),
+        })
     })
 }
 

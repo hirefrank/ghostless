@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   createUiButton,
+  createUiDialog,
   createUiScrollArea,
   createUiTabs,
   createUiToolbar,
@@ -125,6 +126,49 @@ describe("UI SDK wrappers", () => {
     expect(area.element.querySelector("ui-scroll-area-viewport")).not.toBeNull();
     expect(area.element.querySelector("ui-scroll-area-scrollbar")).not.toBeNull();
     expect(area.content.tagName.toLowerCase()).toBe("ui-scroll-area-content");
+  });
+
+  it("renders createUiDialog and handles open, close, Escape, and backdrop dismissal", () => {
+    const onOpenChange = vi.fn();
+    const dialog = createUiDialog({
+      title: "External change",
+      description: "File modified on disk.",
+      contentTestId: "test-dialog",
+      onOpenChange,
+    });
+    document.body.appendChild(dialog.element);
+
+    expect(dialog.element.tagName.toLowerCase()).toBe("ui-dialog");
+    expect(dialog.isOpen()).toBe(false);
+    expect(dialog.content.hidden).toBe(true);
+
+    dialog.open();
+    expect(dialog.isOpen()).toBe(true);
+    expect(dialog.content.hidden).toBe(false);
+    expect(dialog.titleElement.textContent).toBe("External change");
+    expect(dialog.descriptionElement.textContent).toBe("File modified on disk.");
+    expect(onOpenChange).toHaveBeenLastCalledWith(true);
+
+    // Escape dismisses the dialog cleanly.
+    dialog.content.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Escape", bubbles: true }),
+    );
+    expect(dialog.isOpen()).toBe(false);
+    expect(dialog.content.hidden).toBe(true);
+    expect(onOpenChange).toHaveBeenLastCalledWith(false);
+
+    // Backdrop click dismisses the dialog cleanly.
+    dialog.open();
+    expect(dialog.isOpen()).toBe(true);
+    dialog.backdrop.click();
+    expect(dialog.isOpen()).toBe(false);
+
+    // Close button dismisses the dialog cleanly.
+    dialog.open();
+    dialog.content.querySelector<HTMLButtonElement>(".gl-dialog-close")?.click();
+    expect(dialog.isOpen()).toBe(false);
+
+    dialog.destroy();
   });
 
   it("isolates all @ui-sdk imports strictly inside src/ui/", () => {

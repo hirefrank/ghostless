@@ -9,10 +9,19 @@ import {
   type MarkdownPreviewHandle,
 } from "./editor/markdown-preview.ts";
 import {
+  createExternalConflictDialog,
+  type ExternalConflictDialogHandle,
+} from "./external-conflict-dialog.ts";
+import {
   createIpcClient,
   isStudioIpcError,
+  type ExternalConflictInfo,
+  type FlushReason,
+  type FlushReport,
   type IpcClient,
+  type RecoveryEntry,
   type SessionSummary,
+  type StudioEvent,
   type WorkspaceTreeNode,
   type WorkspaceTreeResult,
 } from "./ipc.ts";
@@ -65,6 +74,7 @@ export interface MountedApp {
   readonly root: HTMLElement;
   readonly editor: MarkdownEditorHandle;
   readonly preview: MarkdownPreviewHandle;
+  readonly conflictDialog: ExternalConflictDialogHandle;
   getActiveTabId(): string | null;
   getActiveTab(): DocumentTab | null;
   getTabs(): readonly DocumentTab[];
@@ -74,6 +84,8 @@ export interface MountedApp {
   openFile(path: string): Promise<OpenTabOutcome | null>;
   openSession(options: OpenSessionOptions): Promise<OpenTabOutcome | null>;
   saveActiveTab(options?: SaveActiveTabOptions): Promise<boolean>;
+  flushAutosave(reason?: FlushReason): Promise<FlushReport | null>;
+  setAutosaveEnabled(enabled: boolean): Promise<boolean>;
   bootstrapFromLaunch(): Promise<void>;
   getViewMode(): DocumentViewMode;
   setViewMode(mode: DocumentViewMode): void;
@@ -239,6 +251,30 @@ function formatIpcError(error: unknown, fallbackTitle: string): string {
   return String(error);
 }
 
+function isValidRecoveryEntry(value: unknown): value is RecoveryEntry {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["content"] === "string" &&
+    typeof record["recoveryPath"] === "string" &&
+    typeof record["sha256"] === "string"
+  );
+}
+
+function isValidFlushReport(value: unknown): value is FlushReport {
+  if (typeof value !== "object" || value === null) {
+    return false;
+  }
+  const record = value as Record<string, unknown>;
+  return (
+    typeof record["reason"] === "string" &&
+    Array.isArray(record["savedDocIds"]) &&
+    typeof record["blockedClose"] === "boolean"
+  );
+}
+
 function toUiTabSpecs(tabs: readonly DocumentTab[]): UiTabSpec[] {
   return tabs.map((tab) => ({
     id: tab.id,
@@ -272,7 +308,10 @@ export function mountApp(
   let viewMode: DocumentViewMode = "write";
   let statusMessage = "Ready";
   let syncingEditor = false;
+  let destroyed = false;
   const treeActions = new Map<string, TreeNodeAction>();
+  const lastSentContentByDoc = new Map<string, string>();
+  const unlistenFns: Array<() => void> = [];
 
   const shell = document.createElement("div");
   shell.className = "gl-shell";
@@ -553,6 +592,12 @@ export function mountApp(
         if (wasDirty !== current.dirty) {
           syncTabsUi();
         }
+        if (current.backedByDisk) {
+          lastSentContentByDoc.set(current.id, nextDoc);
+          void client
+            .documentChanged({ docId: current.id, content: nextDoc })
+            .catch(() => {});
+        }
       }
     },
     onCursorChange: updateCursorStatus,
@@ -566,10 +611,279 @@ export function mountApp(
   });
   previewHandle = preview;
 
+  const restoreDocumentFocus = () => {
+    if (destroyed) {
+      return;
+    }
+    if (viewMode === "preview") {
+      preview.focus();
+    } else {
+      editor.focus();
+    }
+  };
+
+  const hasDirtyDiskTabs = () =>
+    tabManager.list().some((tab) => tab.backedByDisk && !tab.readOnly && tab.dirty);
+
+  const flushAutosave = async (
+    reason: FlushReason = "manual",
+  ): Promise<FlushReport | null> => {
+    try {
+      const report = await client.flushAutosave({ reason });
+      if (!isValidFlushReport(report)) {
+        return null;
+      }
+      if (report.blockedClose) {
+        setStatus("Unsaved changes or conflict blocked close; recovery copy saved");
+      }
+      return report;
+    } catch {
+      return null;
+    }
+  };
+
+  const setAutosaveEnabled = async (enabled: boolean): Promise<boolean> => {
+    try {
+      const result = await client.setAutosaveEnabled({ enabled });
+      setStatus(
+        result
+          ? "Auto-save files enabled"
+          : "Auto-save files paused (recovery copies active)",
+      );
+      return result;
+    } catch {
+      return enabled;
+    }
+  };
+
+  const conflictDialog = createExternalConflictDialog(shell, {
+    onKeepMine: async (conflict) => {
+      try {
+        const result = await client.resolveExternalConflict({
+          docId: conflict.docId,
+          resolution: "keepMine",
+        });
+        const tab = tabManager.getTab(conflict.docId);
+        if (tab) {
+          if (result.saved) {
+            tabManager.markSaved(tab.id, result.content ?? tab.content, result.sha256);
+          } else {
+            tabManager.acknowledgeExternalDiskHash(
+              tab.id,
+              result.sha256 || conflict.diskSha256,
+            );
+          }
+          syncTabsUi();
+          if (tabManager.getActiveTabId() === tab.id) {
+            updateDocStatus(tab, tab.content);
+          }
+        }
+        conflictDialog.close();
+        setStatus(
+          result.saved
+            ? `Saved ${conflict.title}`
+            : "Kept your edits. The next save will replace the disk copy.",
+        );
+      } catch (error) {
+        setStatus(formatIpcError(error, conflict.title));
+      }
+    },
+    onReloadFromDisk: async (conflict) => {
+      try {
+        const result = await client.resolveExternalConflict({
+          docId: conflict.docId,
+          resolution: "reloadFromDisk",
+        });
+        const nextContent =
+          typeof result.content === "string" ? result.content : conflict.diskContent;
+        const nextSha =
+          typeof result.sha256 === "string" && result.sha256.length > 0
+            ? result.sha256
+            : conflict.diskSha256;
+        tabManager.applyExternalReload(conflict.docId, nextContent, nextSha);
+        lastSentContentByDoc.delete(conflict.docId);
+        syncTabsUi();
+        if (tabManager.getActiveTabId() === conflict.docId) {
+          renderActiveTabInEditor();
+        }
+        conflictDialog.close();
+        setStatus(`Reloaded ${conflict.title} from disk`);
+      } catch (error) {
+        setStatus(formatIpcError(error, conflict.title));
+      }
+    },
+    onCompare: async (conflict) => {
+      try {
+        const result = await client.resolveExternalConflict({
+          docId: conflict.docId,
+          resolution: "compare",
+        });
+        return {
+          localContent: result.localContent ?? conflict.localContent,
+          diskContent: result.diskContent ?? conflict.diskContent,
+        };
+      } catch {
+        return {
+          localContent: conflict.localContent,
+          diskContent: conflict.diskContent,
+        };
+      }
+    },
+    onDismiss: restoreDocumentFocus,
+  });
+
+  const refreshSidebarFromWatcher = async (treeChanged: boolean, voiceDataChanged: boolean) => {
+    if (!workspaceRoot) {
+      return;
+    }
+    try {
+      const tree = await client.scanWorkspace({
+        root: workspaceRoot,
+        ...(voiceProject !== null ? { voiceProject } : {}),
+      });
+      const sessions =
+        voiceProject !== null && (voiceDataChanged || treeChanged)
+          ? await client.sessionsList({ project: voiceProject })
+          : [];
+      if (destroyed) {
+        return;
+      }
+      const { nodes, expanded } = buildSidebarTree(tree, sessions, voiceProject, treeActions);
+      treeHandle.setNodes(nodes, { expanded });
+    } catch {
+      // Watcher refresh is best-effort.
+    }
+  };
+
+  const handleStudioEvent = (event: StudioEvent) => {
+    if (destroyed) {
+      return;
+    }
+    switch (event.kind) {
+      case "saved": {
+        const tab = tabManager.getTab(event.docId);
+        if (!tab) {
+          return;
+        }
+        const savedSnapshot = lastSentContentByDoc.get(event.docId) ?? tab.content;
+        tabManager.markSaved(tab.id, savedSnapshot, event.sha256);
+        syncTabsUi();
+        if (tabManager.getActiveTabId() === tab.id) {
+          updateDocStatus(tab, tab.content);
+        }
+        if (conflictDialog.getConflict()?.docId === tab.id) {
+          conflictDialog.close();
+        }
+        setStatus(
+          event.warning ? `Saved ${tab.title}. ${event.warning}` : `Saved ${tab.title}`,
+        );
+        break;
+      }
+      case "saveFailed": {
+        const tab = tabManager.getTab(event.docId);
+        if (!tab) {
+          return;
+        }
+        const msg = formatIpcError(event.error, tab.title);
+        tabManager.markSaveFailed(tab.id, msg);
+        syncTabsUi();
+        if (tabManager.getActiveTabId() === tab.id) {
+          updateDocStatus(tab, tab.content);
+        }
+        setStatus(msg);
+        break;
+      }
+      case "recoveryWritten": {
+        const tab = tabManager.getTab(event.docId);
+        if (tab && tabManager.getActiveTabId() === tab.id) {
+          setStatus(`Recovery copy saved for ${tab.title}`);
+        }
+        break;
+      }
+      case "recoveryFailed": {
+        setStatus(`Recovery failed: ${event.message}`);
+        break;
+      }
+      case "externalConflict": {
+        const conflict = event.conflict;
+        tabManager.setExternalConflict(conflict.docId, conflict);
+        syncTabsUi();
+        conflictDialog.show(conflict);
+        setStatus(`Conflict: ${conflict.title} changed on disk`);
+        break;
+      }
+      case "conflictCleared": {
+        tabManager.clearExternalConflict(event.docId);
+        if (conflictDialog.getConflict()?.docId === event.docId) {
+          conflictDialog.close();
+        }
+        syncTabsUi();
+        break;
+      }
+      case "cleanReload": {
+        const tab = tabManager.getTab(event.docId);
+        if (!tab) {
+          return;
+        }
+        tabManager.applyExternalReload(
+          tab.id,
+          event.content,
+          event.sha256,
+          event.previousContent,
+        );
+        lastSentContentByDoc.delete(tab.id);
+        syncTabsUi();
+        if (tabManager.getActiveTabId() === tab.id) {
+          renderActiveTabInEditor();
+        }
+        setStatus(`${tab.title} updated on disk`);
+        break;
+      }
+      case "workspaceChanged": {
+        if (event.treeChanged || event.voiceDataChanged) {
+          void refreshSidebarFromWatcher(event.treeChanged, event.voiceDataChanged);
+        }
+        break;
+      }
+    }
+  };
+
+  void client
+    .onStudioEvent(handleStudioEvent)
+    .then((unlisten) => {
+      if (destroyed) {
+        unlisten();
+      } else {
+        unlistenFns.push(unlisten);
+      }
+    })
+    .catch(() => {});
+
+  void client
+    .onCloseBlocked((report) => {
+      if (destroyed) {
+        return;
+      }
+      if (report.blockedClose) {
+        setStatus("Could not close: resolve unsaved changes or disk conflict first");
+      }
+    })
+    .then((unlisten) => {
+      if (destroyed) {
+        unlisten();
+      } else {
+        unlistenFns.push(unlisten);
+      }
+    })
+    .catch(() => {});
+
   const activateTab = (tabId: string, syncTabsWidget: boolean) => {
     const previous = tabManager.getActiveTab();
     if (previous && !previous.readOnly) {
       tabManager.updateContent(previous.id, editor.getValue());
+      if (previous.backedByDisk && previous.dirty) {
+        void flushAutosave("tabSwitch");
+      }
     }
     const next = tabManager.select(tabId);
     if (!next) {
@@ -593,6 +907,13 @@ export function mountApp(
     const closed = tabManager.closeTab(tabId, closeOpts);
     if (!closed) {
       return false;
+    }
+    lastSentContentByDoc.delete(tabId);
+    if (conflictDialog.getConflict()?.docId === tabId) {
+      conflictDialog.close();
+    }
+    if (target.backedByDisk) {
+      void client.unregisterDocument({ docId: tabId }).catch(() => {});
     }
     syncTabsUi();
     renderActiveTabInEditor();
@@ -636,12 +957,61 @@ export function mountApp(
     sidebarHeader.textContent = resolvedVoiceName
       ? `${folderName} · ${resolvedVoiceName}`
       : folderName;
+
+    void client
+      .startWatching({
+        workspaceRoot: tree.root,
+        ...(voiceProject !== null ? { voiceProject } : {}),
+      })
+      .catch(() => {});
+
     setStatus(
       voiceProject !== null
         ? `Workspace ready (${sessions.length} ${sessions.length === 1 ? "session" : "sessions"})`
         : "Workspace ready (plain Markdown)",
     );
     return tree;
+  };
+
+  const registerAndCheckRecovery = async (tab: DocumentTab): Promise<boolean> => {
+    const isSession = tab.sessionId !== null && tab.voiceProject !== null;
+    try {
+      await client.registerDocument({
+        docId: tab.id,
+        path: tab.path,
+        title: tab.title,
+        content: tab.content,
+        sha256: tab.diskSha256 ?? "",
+        readOnly: tab.readOnly,
+        ...(workspaceRoot !== null ? { workspaceRoot } : {}),
+        ...(tab.voiceProject !== null ? { voiceProject: tab.voiceProject } : {}),
+        ...(tab.sessionId !== null ? { sessionId: tab.sessionId } : {}),
+        ...(tab.mirrorPath !== null ? { mirrorPath: tab.mirrorPath } : {}),
+      });
+    } catch {
+      // Ignore registration failure outside Tauri runtime.
+    }
+
+    if (tab.readOnly) {
+      return false;
+    }
+
+    try {
+      const recovery = await client.checkRecovery({ path: tab.path, isSession });
+      if (isValidRecoveryEntry(recovery) && recovery.content !== tab.content) {
+        tabManager.updateContent(tab.id, recovery.content);
+        lastSentContentByDoc.set(tab.id, recovery.content);
+        syncTabsUi();
+        if (tabManager.getActiveTabId() === tab.id) {
+          renderActiveTabInEditor();
+        }
+        setStatus(`Recovered unsaved copy for ${tab.title}`);
+        return true;
+      }
+    } catch {
+      // Ignore recovery check failure outside Tauri runtime.
+    }
+    return false;
   };
 
   const openFile = async (path: string): Promise<OpenTabOutcome | null> => {
@@ -670,7 +1040,12 @@ export function mountApp(
 
       syncTabsUi();
       renderActiveTabInEditor();
-      setStatus(opened.readOnly ? `Opened ${opened.name} (read-only)` : `Opened ${opened.name}`);
+      const recovered = await registerAndCheckRecovery(outcome.tab);
+      if (!recovered) {
+        setStatus(
+          opened.readOnly ? `Opened ${opened.name} (read-only)` : `Opened ${opened.name}`,
+        );
+      }
       return outcome;
     } catch (error) {
       setStatus(formatIpcError(error, path));
@@ -709,7 +1084,10 @@ export function mountApp(
 
       syncTabsUi();
       renderActiveTabInEditor();
-      setStatus(outcome.notice ?? `Opened session ${sessionOpts.sessionId}`);
+      const recovered = await registerAndCheckRecovery(outcome.tab);
+      if (!recovered) {
+        setStatus(outcome.notice ?? `Opened session ${sessionOpts.sessionId}`);
+      }
       return outcome;
     } catch (error) {
       setStatus(formatIpcError(error, sessionOpts.sessionId));
@@ -747,6 +1125,9 @@ export function mountApp(
         ...(saveOpts.force ? { force: true } : {}),
       });
       tabManager.markSaved(tab.id, contentSnapshot, saved.sha256);
+      if (conflictDialog.getConflict()?.docId === tab.id) {
+        conflictDialog.close();
+      }
       syncTabsUi();
       if (tabManager.getActiveTabId() === tab.id) {
         updateDocStatus(tab, tab.content);
@@ -756,6 +1137,19 @@ export function mountApp(
     } catch (error) {
       const msg = formatIpcError(error, tab.title);
       tabManager.markSaveFailed(tab.id, msg);
+      if (isStudioIpcError(error) && error.code === "conflict") {
+        const conflict: ExternalConflictInfo = tab.externalConflict ?? {
+          docId: tab.id,
+          path: tab.path,
+          title: tab.title,
+          localContent: contentSnapshot,
+          diskContent: tab.savedContent,
+          expectedSha256: error.expectedSha256 ?? tab.diskSha256 ?? "",
+          diskSha256: error.actualSha256 ?? "",
+        };
+        tabManager.setExternalConflict(tab.id, conflict);
+        conflictDialog.show(conflict);
+      }
       syncTabsUi();
       if (tabManager.getActiveTabId() === tab.id) {
         updateDocStatus(tab, tab.content);
@@ -802,11 +1196,7 @@ export function mountApp(
       }
       updateDocStatus(active, active.content);
     }
-    if (isPreview) {
-      preview.focus();
-    } else {
-      editor.focus();
-    }
+    restoreDocumentFocus();
   };
 
   const setSidebarVisible = (visible: boolean) => {
@@ -814,6 +1204,21 @@ export function mountApp(
     sidebar.hidden = !visible;
     toolbar.setActive("toggle-sidebar", visible);
   };
+
+  const onWindowBlur = () => {
+    if (hasDirtyDiskTabs()) {
+      void flushAutosave("focusLoss");
+    }
+  };
+
+  const onBeforeUnload = () => {
+    if (hasDirtyDiskTabs()) {
+      void flushAutosave("closeRequested");
+    }
+  };
+
+  window.addEventListener("blur", onWindowBlur);
+  window.addEventListener("beforeunload", onBeforeUnload);
 
   const onKeyDown = (event: KeyboardEvent) => {
     const isMod = event.metaKey || event.ctrlKey;
@@ -838,6 +1243,7 @@ export function mountApp(
     root: shell,
     editor,
     preview,
+    conflictDialog,
     getActiveTabId() {
       return tabManager.getActiveTabId();
     },
@@ -855,6 +1261,8 @@ export function mountApp(
     openFile,
     openSession,
     saveActiveTab,
+    flushAutosave,
+    setAutosaveEnabled,
     bootstrapFromLaunch,
     getViewMode() {
       return viewMode;
@@ -865,7 +1273,17 @@ export function mountApp(
       return sidebarVisible;
     },
     destroy() {
+      destroyed = true;
+      window.removeEventListener("blur", onWindowBlur);
+      window.removeEventListener("beforeunload", onBeforeUnload);
       shell.removeEventListener("keydown", onKeyDown);
+      for (const unlisten of unlistenFns.splice(0)) {
+        unlisten();
+      }
+      if (workspaceRoot !== null || voiceProject !== null) {
+        void client.stopWatching().catch(() => {});
+      }
+      conflictDialog.destroy();
       preview.destroy();
       editor.destroy();
       shell.remove();

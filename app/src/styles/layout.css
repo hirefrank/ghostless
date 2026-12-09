@@ -517,9 +517,172 @@ body,
   text-overflow: ellipsis;
 }
 
+/* UI SDK Dialog & External Conflict modal */
+.gl-dialog-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: rgba(15, 23, 42, 0.45);
+}
+
+.gl-dialog-backdrop[hidden],
+.gl-dialog-content[hidden] {
+  display: none;
+}
+
+.gl-dialog-content {
+  position: fixed;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  z-index: 50;
+  width: min(680px, calc(100vw - 32px));
+  max-height: calc(100vh - 48px);
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-3);
+  padding: var(--gl-space-4);
+  border: 1px solid var(--gl-border-strong);
+  border-radius: calc(var(--ui-radius) * 1.5);
+  background: var(--gl-bg-elevated);
+  color: var(--gl-ink);
+  box-shadow: 0 20px 48px rgba(0, 0, 0, 0.25);
+  overflow: auto;
+}
+
+.gl-dialog-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--gl-space-2);
+}
+
+.gl-dialog-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--gl-ink);
+}
+
+.gl-dialog-close {
+  border: 0;
+  background: transparent;
+  color: var(--gl-ink-muted);
+  cursor: pointer;
+  font-size: 18px;
+  line-height: 1;
+  padding: 2px 6px;
+  border-radius: var(--ui-radius);
+}
+
+.gl-dialog-close:hover {
+  color: var(--gl-ink);
+  background: var(--gl-border);
+}
+
+.gl-dialog-description {
+  margin: 0;
+  color: var(--gl-ink-muted);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.gl-dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-3);
+  min-height: 0;
+}
+
+.gl-dialog-footer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: var(--gl-space-2);
+}
+
+.gl-dialog-btn {
+  height: 30px;
+  padding: 0 var(--gl-space-3);
+  border: 1px solid var(--gl-border-strong);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg);
+  color: var(--gl-ink);
+  font: inherit;
+  cursor: pointer;
+}
+
+.gl-dialog-btn:hover:not([disabled]) {
+  background: var(--gl-bg-subtle);
+}
+
+.gl-dialog-btn[data-active="true"] {
+  background: var(--gl-accent-soft);
+  border-color: var(--gl-accent);
+}
+
+.gl-dialog-btn-primary {
+  background: var(--gl-accent);
+  border-color: var(--gl-accent);
+  color: #ffffff;
+}
+
+.gl-dialog-btn-primary:hover:not([disabled]) {
+  opacity: 0.92;
+}
+
+.gl-conflict-meta {
+  font-family: var(--gl-font-mono);
+  font-size: 11px;
+  color: var(--gl-ink-muted);
+  word-break: break-all;
+}
+
+.gl-conflict-compare {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--gl-space-3);
+  min-height: 0;
+}
+
+.gl-conflict-compare[hidden] {
+  display: none;
+}
+
+.gl-conflict-column {
+  display: flex;
+  flex-direction: column;
+  gap: var(--gl-space-1);
+  min-width: 0;
+}
+
+.gl-conflict-column h3 {
+  margin: 0;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--gl-ink-muted);
+}
+
+.gl-conflict-column pre {
+  margin: 0;
+  padding: var(--gl-space-2);
+  max-height: 240px;
+  overflow: auto;
+  border: 1px solid var(--gl-border);
+  border-radius: var(--ui-radius);
+  background: var(--gl-bg-subtle);
+  font-family: var(--gl-font-mono);
+  font-size: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
 /* Narrow tiling-WM fallback */
 @media (max-width: 640px) {
   .gl-sidebar {
     width: 160px;
+  }
+
+  .gl-conflict-compare {
+    grid-template-columns: 1fr;
   }
 }

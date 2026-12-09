@@ -4,6 +4,9 @@ import "@ui-sdk/core/web.css";
 export { createUiButton } from "./button.ts";
 export type { UiButtonHandle, UiButtonOptions } from "./button.ts";
 
+export { createUiDialog } from "./dialog.ts";
+export type { UiDialogHandle, UiDialogOptions } from "./dialog.ts";
+
 export { createUiScrollArea } from "./scroll-area.ts";
 export type { UiScrollAreaHandle, UiScrollAreaOptions } from "./scroll-area.ts";
 

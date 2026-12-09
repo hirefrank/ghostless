@@ -8,6 +8,7 @@ description = "Headless in-process IPC handlers, workspace scanning, and file-sa
 
 [dependencies]
 ghostless-core = { path = "../core" }
+notify = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

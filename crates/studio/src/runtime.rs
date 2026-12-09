@@ -1,0 +1,379 @@
+//! Thread-safe Studio runtime coordinator pairing [`AutosaveManager`] with a
+//! background autosave timer thread and an isolated [`WorkspaceWatcher`].
+//!
+//! Headless and zero-`tauri`: in tests, attach a recording [`EventSink`]; in
+//! `src-tauri/src/main.rs`, mount `StudioService` in `tauri::State` with an
+//! `EventSink` calling `app_handle.emit("studio:event", &event)`.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use crate::autosave::{
+    AutosaveManager, ConflictResolution, ConflictResolveResult, DocumentChangeAck,
+    DocumentRegistration, FlushReason, FlushReport, StudioEvent,
+};
+use crate::error::StudioError;
+use crate::recovery::{RecoveryEntry, default_lock_dir, default_recovery_dir};
+use crate::watcher::{WATCH_DEBOUNCE, WorkspaceWatcher};
+
+/// Callback receiving emitted [`StudioEvent`] payloads.
+pub type EventSink = Arc<dyn Fn(StudioEvent) + Send + Sync>;
+
+struct Inner {
+    manager: AutosaveManager,
+    watcher: Option<WorkspaceWatcher>,
+    sink: EventSink,
+    started_at: Instant,
+    stopped: bool,
+}
+
+impl Inner {
+    fn now_ms(&self) -> u64 {
+        self.started_at
+            .elapsed()
+            .as_millis()
+            .try_into()
+            .unwrap_or(u64::MAX)
+    }
+}
+
+/// Thread-safe coordinator owning Rust autosave timers, recovery files, and the
+/// `notify` workspace/voice watcher.
+pub struct StudioService {
+    inner: Arc<(Mutex<Inner>, Condvar)>,
+    timer_thread: Option<thread::JoinHandle<()>>,
+}
+
+impl StudioService {
+    /// Start a `StudioService` using the default `~/.ghostless/{recovery,locks}` directories.
+    #[must_use]
+    pub fn start(sink: EventSink) -> Self {
+        Self::start_with_dirs(default_recovery_dir(), default_lock_dir(), sink)
+    }
+
+    /// Start a `StudioService` with explicit recovery and lock directories (ideal for tests).
+    #[must_use]
+    pub fn start_with_dirs(recovery_dir: PathBuf, lock_dir: PathBuf, sink: EventSink) -> Self {
+        let inner = Arc::new((
+            Mutex::new(Inner {
+                manager: AutosaveManager::new(recovery_dir, lock_dir),
+                watcher: None,
+                sink,
+                started_at: Instant::now(),
+                stopped: false,
+            }),
+            Condvar::new(),
+        ));
+
+        let loop_ref = Arc::clone(&inner);
+        let timer_thread = thread::Builder::new()
+            .name("ghostless-autosave-timer".into())
+            .spawn(move || Self::timer_loop(loop_ref))
+            .ok();
+
+        Self {
+            inner,
+            timer_thread,
+        }
+    }
+
+    fn timer_loop(shared: Arc<(Mutex<Inner>, Condvar)>) {
+        let (lock, cvar) = &*shared;
+        loop {
+            let events_and_sink = {
+                let mut guard = lock
+                    .lock()
+                    .unwrap_or_else(std::sync::PoisonError::into_inner);
+                if guard.stopped {
+                    return;
+                }
+                let now = guard.now_ms();
+                if let Some(deadline) = guard.manager.next_deadline_ms() {
+                    if deadline > now {
+                        let wait = Duration::from_millis(deadline - now);
+                        let (next_guard, _) = cvar
+                            .wait_timeout(guard, wait)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard = next_guard;
+                        if guard.stopped {
+                            return;
+                        }
+                    }
+                    let now_after = guard.now_ms();
+                    let events = guard.manager.poll_due(now_after);
+                    (events, Arc::clone(&guard.sink))
+                } else {
+                    let _guard = cvar
+                        .wait(guard)
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    continue;
+                }
+            };
+
+            for event in events_and_sink.0 {
+                (events_and_sink.1)(event);
+            }
+        }
+    }
+
+    fn emit_all(&self, events: &[StudioEvent]) {
+        if events.is_empty() {
+            return;
+        }
+        let sink = {
+            let guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            Arc::clone(&guard.sink)
+        };
+        for event in events {
+            sink(event.clone());
+        }
+    }
+
+    /// Register an open document for autosave and external-change tracking.
+    pub fn register_document(&self, reg: DocumentRegistration) {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.manager.register_document(reg);
+        self.inner.1.notify_all();
+    }
+
+    /// Unregister a closed document.
+    pub fn unregister_document(&self, doc_id: &str) -> bool {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let removed = guard.manager.unregister_document(doc_id);
+        self.inner.1.notify_all();
+        removed
+    }
+
+    /// Notify the service of an explicit `save_file` completion so hash tracking stays in sync.
+    pub fn note_external_save(&self, doc_id: &str, content: &str, sha256: &str) {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.manager.note_external_save(doc_id, content, sha256);
+        self.inner.1.notify_all();
+    }
+
+    /// Notify the service of an explicit `save_file` completion by path.
+    pub fn note_external_save_by_path(&self, path: &Path, content: &str, sha256: &str) {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard
+            .manager
+            .note_external_save_by_path(path, content, sha256);
+        self.inner.1.notify_all();
+    }
+
+    /// Record an edit and arm the Rust-owned 1.5 s / 800 ms autosave timer.
+    pub fn document_changed(
+        &self,
+        doc_id: &str,
+        content: String,
+        notes: Option<String>,
+    ) -> Result<DocumentChangeAck, StudioError> {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let now = guard.now_ms();
+        let ack = guard
+            .manager
+            .document_changed(doc_id, content, notes, now)?;
+        self.inner.1.notify_all();
+        Ok(ack)
+    }
+
+    /// Toggle workspace-file autosave mode (`true` flushes immediately; `false` switches to recovery).
+    pub fn set_autosave_enabled(&self, enabled: bool) -> bool {
+        let events = {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = guard.now_ms();
+            let ev = guard.manager.set_autosave_workspace_files(enabled, now);
+            self.inner.1.notify_all();
+            ev
+        };
+        self.emit_all(&events);
+        enabled
+    }
+
+    /// Flush all dirty documents (focus loss, close-requested, tab switch, or manual save).
+    pub fn flush_autosave(&self, reason: FlushReason) -> FlushReport {
+        let report = {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = guard.now_ms();
+            let rep = guard.manager.flush_all(reason, now);
+            self.inner.1.notify_all();
+            rep
+        };
+        self.emit_all(&report.events);
+        report
+    }
+
+    /// Check for an existing crash-recovery copy for `path`.
+    pub fn check_recovery(
+        &self,
+        path: &Path,
+        is_session: bool,
+    ) -> Result<Option<RecoveryEntry>, StudioError> {
+        let guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.manager.check_recovery(path, is_session)
+    }
+
+    /// Clear any existing crash-recovery copy for `path`.
+    pub fn clear_recovery(&self, path: &Path, is_session: bool) -> Result<bool, StudioError> {
+        let guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.manager.clear_recovery(path, is_session)
+    }
+
+    /// Resolve an active external conflict (`KeepMine`, `ReloadFromDisk`, or `Compare`).
+    pub fn resolve_external_conflict(
+        &self,
+        doc_id: &str,
+        resolution: ConflictResolution,
+    ) -> Result<ConflictResolveResult, StudioError> {
+        let (result, events) = {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let now = guard.now_ms();
+            let res = guard.manager.resolve_conflict(doc_id, resolution, now)?;
+            self.inner.1.notify_all();
+            res
+        };
+        self.emit_all(&events);
+        Ok(result)
+    }
+
+    /// Start (or restart) the recursive `notify` watcher for `workspace` and/or `voice`.
+    pub fn start_watching(
+        &self,
+        workspace: Option<PathBuf>,
+        voice: Option<PathBuf>,
+    ) -> Result<u64, StudioError> {
+        self.start_watching_with_debounce(workspace, voice, WATCH_DEBOUNCE)
+    }
+
+    /// Like [`start_watching`], with an explicit debounce window for fast integration tests.
+    pub fn start_watching_with_debounce(
+        &self,
+        workspace: Option<PathBuf>,
+        voice: Option<PathBuf>,
+        debounce: Duration,
+    ) -> Result<u64, StudioError> {
+        // Drop any previous watcher before spawning a new one.
+        let generation = {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.watcher = None;
+            guard.manager.next_watch_generation()
+        };
+
+        if workspace.is_none() && voice.is_none() {
+            return Ok(generation);
+        }
+
+        let shared = Arc::clone(&self.inner);
+        let watcher = WorkspaceWatcher::start_with_debounce(
+            workspace,
+            voice,
+            generation,
+            debounce,
+            move |batch| {
+                let (events, sink) = {
+                    let mut guard = shared
+                        .0
+                        .lock()
+                        .unwrap_or_else(std::sync::PoisonError::into_inner);
+                    let events = guard.manager.apply_watch_batch(batch);
+                    (events, Arc::clone(&guard.sink))
+                };
+                for event in events {
+                    sink(event);
+                }
+            },
+        )?;
+
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.watcher = Some(watcher);
+        Ok(generation)
+    }
+
+    /// Stop any active file watcher.
+    pub fn stop_watching(&self) {
+        let mut guard = self
+            .inner
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        guard.watcher = None;
+        guard.manager.next_watch_generation();
+    }
+}
+
+impl Drop for StudioService {
+    fn drop(&mut self) {
+        {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            guard.stopped = true;
+            guard.watcher = None;
+        }
+        self.inner.1.notify_all();
+        if let Some(handle) = self.timer_thread.take() {
+            let _ = handle.join();
+        }
+    }
+}
+
+#[cfg(test)]
+const _: () = {
+    fn assert_send_sync_static<T: Send + Sync + 'static>() {}
+    let _ = assert_send_sync_static::<StudioService>;
+};

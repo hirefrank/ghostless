@@ -436,15 +436,51 @@ fn tauri_shell_scaffold_invariants() {
         "open_file",
         "save_file",
         "sessions_list",
+        "register_document",
+        "unregister_document",
+        "document_changed",
+        "flush_autosave",
+        "set_autosave_enabled",
+        "check_recovery",
+        "clear_recovery",
+        "start_watching",
+        "stop_watching",
+        "resolve_external_conflict",
     ] {
         assert!(
             main_rs.contains(cmd),
             "src-tauri/src/main.rs must register Tauri command {cmd}"
         );
     }
+    for lifecycle in [
+        "WindowEvent::Focused(false)",
+        "WindowEvent::CloseRequested",
+        "api.prevent_close()",
+        "studio:event",
+        "studio:close-blocked",
+    ] {
+        assert!(
+            main_rs.contains(lifecycle),
+            "src-tauri/src/main.rs must wire lifecycle hook {lifecycle}"
+        );
+    }
     assert!(
         main_rs.contains("tauri::generate_handler!"),
         "src-tauri/src/main.rs must wire tauri::generate_handler!"
+    );
+
+    // 4b. Workspace Cargo.toml pins exact notify version (`=8.x.y`).
+    let root_manifest =
+        fs::read_to_string(repo_root.join("Cargo.toml")).expect("read root Cargo.toml");
+    let root_doc: toml::Table = toml::from_str(&root_manifest).expect("parse root Cargo.toml");
+    let notify_spec = &root_doc["workspace"]["dependencies"]["notify"];
+    let notify_ver = notify_spec
+        .as_str()
+        .or_else(|| notify_spec.as_table().and_then(|t| t["version"].as_str()))
+        .expect("workspace notify dependency must exist");
+    assert!(
+        notify_ver.starts_with('='),
+        "notify dependency must be exact-pinned, got {notify_ver}"
     );
 
     // 5. .github/workflows/app.yml builds ghostless-app on Ubuntu & macOS with display-free smoke.

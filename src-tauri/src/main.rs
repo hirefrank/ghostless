@@ -5,18 +5,23 @@
 //! Only GUI-mode launches apply the Linux Wayland DMA-BUF guard (when unset)
 //! and boot the Tauri v2 shell.
 //!
-//! All testable IPC command logic lives in the headless `ghostless-studio`
-//! crate; this module stays a thin Tauri command registration shell.
+//! All testable IPC command, autosave, recovery, and watcher logic lives in the
+//! headless `ghostless-studio` crate; this module stays a thin Tauri command
+//! registration and window-lifecycle shell.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ghostless_cmd::dispatch::{self, LaunchOptions, Mode};
 use ghostless_studio::{
-    OpenFileResponse, PingResponse, ResolveProjectResponse, SaveFileRequest, SaveFileResponse,
-    SessionListItem, StudioError, WorkspaceTree,
+    ConflictResolution, ConflictResolveResult, DocumentChangeAck, DocumentRegistration,
+    FlushReason, FlushReport, OpenFileResponse, PingResponse, RecoveryEntry,
+    ResolveProjectResponse, SaveFileRequest, SaveFileResponse, SessionListItem, StudioError,
+    StudioService, WorkspaceTree,
 };
+use tauri::{Emitter, Manager};
 
 #[cfg(target_os = "linux")]
 const WEBKIT_DISABLE_DMABUF_RENDERER: &str = "WEBKIT_DISABLE_DMABUF_RENDERER";
@@ -80,19 +85,22 @@ fn open_file(
 
 #[tauri::command]
 fn save_file(
+    service: tauri::State<'_, StudioService>,
     path: String,
     content: String,
     expected_sha256: Option<String>,
     workspace_root: Option<String>,
     force: Option<bool>,
 ) -> Result<SaveFileResponse, StudioError> {
-    ghostless_studio::save_file(&SaveFileRequest {
-        path: PathBuf::from(path),
-        content,
+    let response = ghostless_studio::save_file(&SaveFileRequest {
+        path: PathBuf::from(&path),
+        content: content.clone(),
         expected_sha256,
         workspace_root: workspace_root.map(PathBuf::from),
         force: force.unwrap_or(false),
-    })
+    })?;
+    service.note_external_save_by_path(Path::new(&response.path), &content, &response.sha256);
+    Ok(response)
 }
 
 #[tauri::command]
@@ -100,11 +108,113 @@ fn sessions_list(project: String) -> Result<Vec<SessionListItem>, StudioError> {
     ghostless_studio::sessions_list(Path::new(&project))
 }
 
+#[tauri::command]
+fn register_document(service: tauri::State<'_, StudioService>, registration: DocumentRegistration) {
+    service.register_document(registration);
+}
+
+#[tauri::command]
+fn unregister_document(service: tauri::State<'_, StudioService>, doc_id: String) -> bool {
+    service.unregister_document(&doc_id)
+}
+
+#[tauri::command]
+fn document_changed(
+    service: tauri::State<'_, StudioService>,
+    doc_id: String,
+    content: String,
+    notes: Option<String>,
+) -> Result<DocumentChangeAck, StudioError> {
+    service.document_changed(&doc_id, content, notes)
+}
+
+#[tauri::command]
+fn flush_autosave(
+    service: tauri::State<'_, StudioService>,
+    reason: Option<FlushReason>,
+) -> FlushReport {
+    service.flush_autosave(reason.unwrap_or(FlushReason::Manual))
+}
+
+#[tauri::command]
+fn set_autosave_enabled(service: tauri::State<'_, StudioService>, enabled: bool) -> bool {
+    service.set_autosave_enabled(enabled)
+}
+
+#[tauri::command]
+fn check_recovery(
+    service: tauri::State<'_, StudioService>,
+    path: String,
+    is_session: Option<bool>,
+) -> Result<Option<RecoveryEntry>, StudioError> {
+    service.check_recovery(Path::new(&path), is_session.unwrap_or(false))
+}
+
+#[tauri::command]
+fn clear_recovery(
+    service: tauri::State<'_, StudioService>,
+    path: String,
+    is_session: Option<bool>,
+) -> Result<bool, StudioError> {
+    service.clear_recovery(Path::new(&path), is_session.unwrap_or(false))
+}
+
+#[tauri::command]
+fn start_watching(
+    service: tauri::State<'_, StudioService>,
+    workspace_root: Option<String>,
+    voice_project: Option<String>,
+) -> Result<u64, StudioError> {
+    service.start_watching(
+        workspace_root.map(PathBuf::from),
+        voice_project.map(PathBuf::from),
+    )
+}
+
+#[tauri::command]
+fn stop_watching(service: tauri::State<'_, StudioService>) {
+    service.stop_watching();
+}
+
+#[tauri::command]
+fn resolve_external_conflict(
+    service: tauri::State<'_, StudioService>,
+    doc_id: String,
+    resolution: ConflictResolution,
+) -> Result<ConflictResolveResult, StudioError> {
+    service.resolve_external_conflict(&doc_id, resolution)
+}
+
 fn run_gui(launch: LaunchOptions) {
     apply_linux_dmabuf_guard();
 
     tauri::Builder::default()
         .manage(launch)
+        .setup(|app| {
+            let handle = app.handle().clone();
+            let service = StudioService::start(Arc::new(move |event| {
+                let _ = handle.emit("studio:event", event);
+            }));
+            app.manage(service);
+            Ok(())
+        })
+        .on_window_event(|window, event| match event {
+            tauri::WindowEvent::Focused(false) => {
+                if let Some(service) = window.try_state::<StudioService>() {
+                    let _ = service.flush_autosave(FlushReason::FocusLoss);
+                }
+            }
+            tauri::WindowEvent::CloseRequested { api, .. } => {
+                if let Some(service) = window.try_state::<StudioService>() {
+                    let report = service.flush_autosave(FlushReason::CloseRequested);
+                    if report.blocked_close {
+                        api.prevent_close();
+                        let _ = window.emit("studio:close-blocked", report);
+                    }
+                }
+            }
+            _ => {}
+        })
         .invoke_handler(tauri::generate_handler![
             get_launch_options,
             ping,
@@ -113,6 +223,16 @@ fn run_gui(launch: LaunchOptions) {
             open_file,
             save_file,
             sessions_list,
+            register_document,
+            unregister_document,
+            document_changed,
+            flush_autosave,
+            set_autosave_enabled,
+            check_recovery,
+            clear_recovery,
+            start_watching,
+            stop_watching,
+            resolve_external_conflict,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");

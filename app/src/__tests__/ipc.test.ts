@@ -1,5 +1,11 @@
 import { describe, expect, it, vi } from "vitest";
-import { createIpcClient, IPC_COMMANDS, isStudioIpcError } from "../ipc.ts";
+import {
+  createIpcClient,
+  IPC_COMMANDS,
+  isStudioIpcError,
+  STUDIO_EVENTS,
+  type StudioEvent,
+} from "../ipc.ts";
 
 describe("Typed IPC client", () => {
   it("invokes ping and getLaunchOptions with exact Rust command names", async () => {
@@ -218,5 +224,106 @@ describe("Typed IPC client", () => {
       slug: "closer",
       demote: false,
     });
+  });
+
+  it("builds exact payloads for autosave, recovery, watcher, and conflict commands plus events", async () => {
+    const invoker = vi.fn(async () => ({}));
+    const handlers = new Map<string, (payload: unknown) => void>();
+    const subscribe = vi.fn(
+      async (eventName: string, handler: (payload: unknown) => void) => {
+        handlers.set(eventName, handler);
+        return () => {
+          handlers.delete(eventName);
+        };
+      },
+    );
+    const client = createIpcClient(invoker, subscribe);
+
+    await client.registerDocument({
+      docId: "file:/w/essay.md",
+      path: "/w/essay.md",
+      title: "essay.md",
+      content: "Hello\n",
+      sha256: "sha-1",
+      readOnly: false,
+      workspaceRoot: "/w",
+    });
+    expect(invoker).toHaveBeenLastCalledWith("register_document", {
+      registration: {
+        docId: "file:/w/essay.md",
+        path: "/w/essay.md",
+        title: "essay.md",
+        content: "Hello\n",
+        sha256: "sha-1",
+        readOnly: false,
+        workspaceRoot: "/w",
+      },
+    });
+
+    await client.documentChanged({
+      docId: "file:/w/essay.md",
+      content: "Edited\n",
+    });
+    expect(invoker).toHaveBeenLastCalledWith("document_changed", {
+      docId: "file:/w/essay.md",
+      content: "Edited\n",
+    });
+
+    await client.flushAutosave({ reason: "focusLoss" });
+    expect(invoker).toHaveBeenLastCalledWith("flush_autosave", {
+      reason: "focusLoss",
+    });
+
+    await client.setAutosaveEnabled({ enabled: false });
+    expect(invoker).toHaveBeenLastCalledWith("set_autosave_enabled", {
+      enabled: false,
+    });
+
+    await client.checkRecovery({ path: "/w/essay.md", isSession: false });
+    expect(invoker).toHaveBeenLastCalledWith("check_recovery", {
+      path: "/w/essay.md",
+      isSession: false,
+    });
+
+    await client.clearRecovery({ path: "/w/essay.md", isSession: true });
+    expect(invoker).toHaveBeenLastCalledWith("clear_recovery", {
+      path: "/w/essay.md",
+      isSession: true,
+    });
+
+    await client.startWatching({ workspaceRoot: "/w", voiceProject: "/w/voice" });
+    expect(invoker).toHaveBeenLastCalledWith("start_watching", {
+      workspaceRoot: "/w",
+      voiceProject: "/w/voice",
+    });
+
+    await client.resolveExternalConflict({
+      docId: "file:/w/essay.md",
+      resolution: "keepMine",
+    });
+    expect(invoker).toHaveBeenLastCalledWith("resolve_external_conflict", {
+      docId: "file:/w/essay.md",
+      resolution: "keepMine",
+    });
+
+    await client.unregisterDocument({ docId: "file:/w/essay.md" });
+    expect(invoker).toHaveBeenLastCalledWith("unregister_document", {
+      docId: "file:/w/essay.md",
+    });
+
+    await client.stopWatching();
+    expect(invoker).toHaveBeenLastCalledWith("stop_watching");
+
+    const received: StudioEvent[] = [];
+    const unlisten = await client.onStudioEvent((ev) => received.push(ev));
+    expect(subscribe).toHaveBeenCalledWith(STUDIO_EVENTS.event, expect.any(Function));
+    handlers.get(STUDIO_EVENTS.event)?.({
+      kind: "conflictCleared",
+      docId: "file:/w/essay.md",
+      path: "/w/essay.md",
+    });
+    expect(received).toHaveLength(1);
+    unlisten();
+    expect(handlers.has(STUDIO_EVENTS.event)).toBe(false);
   });
 });
