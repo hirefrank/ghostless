@@ -1,0 +1,82 @@
+name: Tauri desktop app
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build & CLI smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install Linux WebKitGTK and GTK dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            libwebkit2gtk-4.1-dev \
+            libsoup-3.0-dev \
+            libgtk-3-dev \
+            libdbus-1-dev \
+            libssl-dev \
+            libxkbcommon-dev \
+            libayatana-appindicator3-dev \
+            librsvg2-dev \
+            patchelf
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: app-${{ matrix.os }}
+      - name: Ensure placeholder frontendDist exists
+        shell: bash
+        run: |
+          if [ ! -f app/dist/index.html ]; then
+            mkdir -p app/dist
+            printf '<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Ghostless</title></head><body></body></html>\n' > app/dist/index.html
+          fi
+      - name: Lint ghostless-app
+        run: cargo clippy -p ghostless-app --all-targets --locked -- -D warnings
+      - name: Build ghostless-app
+        run: cargo build -p ghostless-app --locked
+      - name: CLI-mode smoke (no display required)
+        shell: bash
+        run: |
+          set -euo pipefail
+          bin="target/debug/ghostless"
+          test -x "$bin"
+
+          # Verify --version and --help run headlessly without DISPLAY / WAYLAND_DISPLAY.
+          ver="$(env -u DISPLAY -u WAYLAND_DISPLAY GHOSTLESS_NO_UPDATE=1 "$bin" --version)"
+          echo "version: $ver"
+          echo "$ver" | grep -Eq '^ghostless [0-9]+\.[0-9]+\.[0-9]+'
+
+          help_out="$(env -u DISPLAY -u WAYLAND_DISPLAY GHOSTLESS_NO_UPDATE=1 "$bin" --help)"
+          echo "$help_out" | head -n 1 | grep -Eq '^usage: ghostless '
+
+          # Verify launch flag + CLI subcommand exits 2 without starting GUI.
+          set +e
+          env -u DISPLAY -u WAYLAND_DISPLAY GHOSTLESS_NO_UPDATE=1 "$bin" judge --folder /tmp >/dev/null 2>&1
+          bad_rc=$?
+          set -e
+          test "$bad_rc" -eq 2
+
+          # Verify `judge` runs cleanly on a fixture project with no display.
+          work="${RUNNER_TEMP}/ghostless-app-smoke"
+          rm -rf "$work"
+          mkdir -p "$work"
+          cp -R fixtures/sample-voice "$work/voice"
+          env -u DISPLAY -u WAYLAND_DISPLAY GHOSTLESS_NO_UPDATE=1 \
+            "$bin" build --project "$work/voice" >/dev/null
+          judge_out="$(env -u DISPLAY -u WAYLAND_DISPLAY GHOSTLESS_NO_UPDATE=1 \
+            "$bin" judge "$work/voice/drafts/closer.md" --project "$work/voice" --json)"
+          echo "$judge_out" | grep -Fq '"ok": true'
+          echo "$judge_out" | grep -Fq '"score": 75'

@@ -2,9 +2,12 @@
 
 pub mod argparse;
 pub mod bridge;
+pub mod dispatch;
 pub mod format;
 pub mod harness;
 pub mod launch;
+
+pub use dispatch::{DispatchError, LaunchOptions, LaunchTarget, Mode, dispatch};
 
 #[cfg(test)]
 pub(crate) static TEST_ENV_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -72,7 +75,7 @@ struct Cli {
 }
 
 #[derive(Debug, Subcommand)]
-enum Command {
+pub(crate) enum Command {
     /// Create a voice project directory and manifest
     Init {
         /// Project directory (default: ./voice)
@@ -353,6 +356,37 @@ enum Command {
 }
 
 impl Command {
+    pub(crate) fn name(&self) -> &'static str {
+        match self {
+            Self::Init { .. } => "init",
+            Self::Migrate { .. } => "migrate",
+            Self::Build { .. } => "build",
+            Self::Judge { .. } => "judge",
+            Self::Learn { .. } => "learn",
+            Self::Promote { .. } => "promote",
+            Self::Start { .. } => "start",
+            Self::Edit { .. } => "edit",
+            Self::Finish { .. } => "finish",
+            Self::Sessions { .. } => "sessions",
+            Self::Snapshot { .. } => "snapshot",
+            Self::Save { .. } => "save",
+            Self::Export { .. } => "export",
+            Self::Rules { .. } => "rules",
+            Self::Checks { .. } => "checks",
+            Self::Eval { .. } => "eval",
+            Self::Bridge => "bridge",
+            Self::Locate => "locate",
+            Self::Use { .. } => "use",
+            Self::Which { .. } => "which",
+        }
+    }
+
+    pub(crate) fn is_known_name(name: &str) -> bool {
+        Cli::command()
+            .get_subcommands()
+            .any(|sub| sub.get_name() == name)
+    }
+
     fn project_arg(&self) -> Option<&Path> {
         let project = match self {
             Self::Migrate { project, .. }
@@ -447,7 +481,7 @@ where
         maybe_check_for_update(command.project_arg());
     }
 
-    match dispatch(command) {
+    match dispatch_command(command) {
         Ok(code) => code,
         Err(err) => {
             eprintln!("ghostless: {err}");
@@ -456,7 +490,7 @@ where
     }
 }
 
-fn dispatch(command: Command) -> Result<i32, CoreError> {
+fn dispatch_command(command: Command) -> Result<i32, CoreError> {
     match command {
         Command::Bridge => Ok(bridge::serve_stdio()),
         Command::Init {

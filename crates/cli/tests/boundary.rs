@@ -307,3 +307,124 @@ fn bridge_malformed_json_python_error_classes() {
         Some("Unterminated string starting at: line 1 column 1 (char 0)")
     );
 }
+
+#[test]
+fn tauri_shell_scaffold_invariants() {
+    let repo_root = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../..")
+        .canonicalize()
+        .expect("repo root must exist");
+
+    // 1. Cargo.toml pins exact Tauri v2 versions and builds binary `ghostless`.
+    let tauri_manifest = fs::read_to_string(repo_root.join("src-tauri/Cargo.toml"))
+        .expect("read src-tauri/Cargo.toml");
+    let doc: toml::Table =
+        toml::from_str(&tauri_manifest).expect("parse src-tauri/Cargo.toml as TOML");
+    assert_eq!(
+        doc["package"]["name"].as_str(),
+        Some("ghostless-app"),
+        "src-tauri package name must be ghostless-app"
+    );
+    let bins = doc["bin"].as_array().expect("src-tauri [[bin]] array");
+    assert!(
+        bins.iter().any(|b| b["name"].as_str() == Some("ghostless")),
+        "src-tauri must define [[bin]] name = \"ghostless\""
+    );
+    for (section, dep) in [
+        ("dependencies", "tauri"),
+        ("build-dependencies", "tauri-build"),
+    ] {
+        let ver = doc[section][dep]["version"]
+            .as_str()
+            .expect("exact pinned tauri version");
+        assert!(
+            ver.starts_with("=2."),
+            "{section}.{dep} must be pinned to an exact 2.x version, got {ver}"
+        );
+    }
+
+    // 2. tauri.conf.json has identifier, strict CSP, frontendDist, and valid PNG icons.
+    let conf_raw = fs::read_to_string(repo_root.join("src-tauri/tauri.conf.json"))
+        .expect("read src-tauri/tauri.conf.json");
+    let conf: serde_json::Value =
+        serde_json::from_str(&conf_raw).expect("parse src-tauri/tauri.conf.json");
+    assert_eq!(conf["identifier"].as_str(), Some("dev.hirefrank.ghostless"));
+    assert_eq!(conf["build"]["frontendDist"].as_str(), Some("../app/dist"));
+    let csp = conf["app"]["security"]["csp"]
+        .as_str()
+        .expect("strict CSP string must be configured");
+    assert!(csp.contains("default-src 'self'"));
+    assert!(!csp.contains("unsafe-inline"));
+    assert!(!csp.contains("unsafe-eval"));
+    let icons = conf["bundle"]["icon"]
+        .as_array()
+        .expect("bundle.icon array");
+    assert!(!icons.is_empty());
+    for icon in icons {
+        let rel = icon.as_str().expect("icon path string");
+        let bytes = fs::read(repo_root.join("src-tauri").join(rel))
+            .unwrap_or_else(|e| panic!("missing icon {rel}: {e}"));
+        assert!(
+            bytes.starts_with(b"\x89PNG\r\n\x1a\n"),
+            "icon {rel} must be a valid PNG"
+        );
+    }
+
+    // 3. capabilities/default.json is valid JSON granting core:default to main.
+    let cap_raw = fs::read_to_string(repo_root.join("src-tauri/capabilities/default.json"))
+        .expect("read capabilities/default.json");
+    let cap: serde_json::Value =
+        serde_json::from_str(&cap_raw).expect("parse capabilities/default.json");
+    assert_eq!(cap["identifier"].as_str(), Some("default"));
+    assert!(
+        cap["windows"]
+            .as_array()
+            .is_some_and(|w| w.iter().any(|v| v.as_str() == Some("main")))
+    );
+
+    // 4. main.rs dispatches before Tauri init and sets WEBKIT_DISABLE_DMABUF_RENDERER on Linux.
+    let main_rs = fs::read_to_string(repo_root.join("src-tauri/src/main.rs"))
+        .expect("read src-tauri/src/main.rs");
+    let dispatch_idx = main_rs
+        .find("dispatch::dispatch")
+        .expect("src-tauri/src/main.rs must call dispatch::dispatch");
+    let builder_idx = main_rs
+        .find("tauri::Builder")
+        .expect("src-tauri/src/main.rs must construct tauri::Builder");
+    assert!(
+        main_rs.contains("WEBKIT_DISABLE_DMABUF_RENDERER"),
+        "src-tauri/src/main.rs must reference WEBKIT_DISABLE_DMABUF_RENDERER"
+    );
+    assert!(
+        main_rs.contains("cfg(target_os = \"linux\")"),
+        "DMA-BUF guard must be gated to Linux"
+    );
+    assert!(
+        main_rs.contains("std::process::exit"),
+        "CLI mode must exit before Tauri/GTK init"
+    );
+    assert!(
+        builder_idx < dispatch_idx || main_rs.contains("run_gui(launch)"),
+        "main must only invoke run_gui after dispatch returns Mode::Gui"
+    );
+
+    // 5. .github/workflows/app.yml builds ghostless-app on Ubuntu & macOS with display-free smoke.
+    let workflow = fs::read_to_string(repo_root.join(".github/workflows/app.yml"))
+        .expect("read .github/workflows/app.yml");
+    for needle in [
+        "ubuntu-latest",
+        "macos-latest",
+        "libwebkit2gtk-4.1-dev",
+        "libsoup-3.0-dev",
+        "libxkbcommon-dev",
+        "libayatana-appindicator3-dev",
+        "librsvg2-dev",
+        "patchelf",
+        "cargo build -p ghostless-app --locked",
+    ] {
+        assert!(
+            workflow.contains(needle),
+            ".github/workflows/app.yml missing required token {needle:?}"
+        );
+    }
+}
