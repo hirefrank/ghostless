@@ -1,7 +1,7 @@
 //! Shared atomic file writes, UTC timestamps, text previews, digests,
-//! advisory locks, and Python-compatible JSON/float formatting.
+//! and Python-compatible JSON/float formatting.
 
-use std::fs::{self, File, OpenOptions};
+use std::fs;
 use std::io::{self, Write};
 use std::path::Path;
 use std::time::{SystemTime, UNIX_EPOCH};
@@ -719,31 +719,6 @@ pub fn py_repr_str(s: &str) -> String {
     out
 }
 
-/// Acquire an OS advisory exclusive lock on `lock_path` for the duration of `f`.
-///
-/// Uses `std::fs::File::lock` (stable since Rust 1.89) to serialize concurrent
-/// CLI and Studio read-modify-write cycles on shared project files.
-pub fn with_file_lock<T>(
-    lock_path: &Path,
-    f: impl FnOnce() -> Result<T, CoreError>,
-) -> Result<T, CoreError> {
-    if let Some(parent) = lock_path.parent()
-        && !parent.as_os_str().is_empty()
-    {
-        fs::create_dir_all(parent)?;
-    }
-    let file: File = OpenOptions::new()
-        .create(true)
-        .read(true)
-        .write(true)
-        .truncate(false)
-        .open(lock_path)?;
-    file.lock()?;
-    let result = f();
-    let _ = file.unlock();
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -861,14 +836,5 @@ mod tests {
             sha256_text("hello"),
             "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
         );
-    }
-
-    #[test]
-    fn file_lock_runs_closure() {
-        let tmp = TempDir::new().unwrap();
-        let lock = tmp.path().join(".lock");
-        let out = with_file_lock(&lock, || Ok(42)).unwrap();
-        assert_eq!(out, 42);
-        assert!(lock.is_file());
     }
 }

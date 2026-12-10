@@ -5,7 +5,8 @@
 //! All multi-step read-modify-write mutations (`rules.json`, `checks.json`,
 //! `sessions/<id>/`, `gold/<slug>/meta.json`, `STYLE.md` / `AUDIENCE.md`) hold
 //! an OS advisory lock under `lock_dir` (`std::fs::File::lock`, Plan Section 6)
-//! so concurrent CLI and Studio operations cannot interleave.
+//! so concurrent Studio operations cannot interleave. The CLI and bridge do not
+//! take these locks yet, so CLI-vs-Studio lost updates remain possible.
 
 use std::path::{Path, PathBuf};
 

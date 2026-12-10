@@ -286,6 +286,10 @@ An agent may run CLI commands while the Studio is open on the same project.
   `manifest.json`, or `sessions/<id>/`. Add OS advisory locks (`std::fs::File::lock`,
   stable since Rust 1.89) around multi-step writes in `ghostless-core` while
   `notify` refreshes the open Studio and surfaces conflicts on dirty tabs.
+  Only the Studio half exists today (`crates/studio/src/recovery.rs` locks
+  `GHOSTLESS_HOME/locks/<sha256>.lock` around its own mutations); the CLI and
+  bridge never acquire those locks, so overlapping CLI/Studio writes can still
+  silently drop one side's decision, exactly as in the Python engine.
 
 ### `editor/AGENTS.md` invariants and in-process IPC
 
@@ -471,7 +475,7 @@ those to `--help` at cutover.
 | Phase | Scope | Effort | Exit criteria |
 | --- | --- | --- | --- |
 | **1a** | Golden harness | S | Frozen Python oracle capturing stdout, stderr, exit codes, and files for all commands and 14 bridge methods in CI. |
-| **1b** | `ghostless-core` + `crates/cli` | L | All 22 functional modules (24 files) ported with compile-time no-`tauri`/no-`clap` core, atomic writes, `File::lock`. Goldens and contracts pass on macOS + Linux. |
+| **1b** | `ghostless-core` + `crates/cli` | L | All 22 functional modules (24 files) ported with compile-time no-`tauri`/no-`clap` core and atomic writes; CLI-side `File::lock` open (Section 6). Goldens and contracts pass on macOS + Linux. |
 | **1c** | Rust CLI replaces Python | M | Unmodified Rune editor passes `tests/smoke_editor.py` against Rust bridge; embedded skills work; Node and Python no longer required. |
 | **2a** | Tauri shell, UI SDK, CodeMirror 6 | XL | Full `docs/EDITOR.md` + `editor/AGENTS.md` parity; UI SDK behind `src/ui/` wrappers; CSP verified on WKWebView + WebKitGTK; Linux DMA-BUF guard + tiling layout; in-process IPC + watcher/conflicts; Playwright + Rust suites pass on macOS + Linux. |
 | **2b** | Packaging, signing, updater | M | Dual-mode dispatch (no-arg GUI, `--help`, concurrent CLI) + `PATH` verified on macOS + Linux; Apple `notarytool`, macOS `tauri-plugin-updater` (`requireSignedVersion: true`, `renamex_np`), and Linux `ghostless update` (`minisign-verify` + shared `latest.json`) tested end to end. |

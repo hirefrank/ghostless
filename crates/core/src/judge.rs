@@ -74,12 +74,18 @@ pub fn draft_summary(text: &str) -> MetricBlock {
 }
 
 /// Options for `judge_text`.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct JudgeOptions<'a> {
     pub section: Option<&'a str>,
     pub fail_under: i64,
     pub overrides: Option<&'a Map<String, Value>>,
     pub placeholder: Option<&'a str>,
+}
+
+impl Default for JudgeOptions<'_> {
+    fn default() -> Self {
+        Self::new()
+    }
 }
 
 impl<'a> JudgeOptions<'a> {
@@ -596,4 +602,16 @@ fn active_cut_rules(
         }
     }
     by_word.into_values().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::JudgeOptions;
+
+    #[test]
+    fn default_options_keep_the_documented_threshold() {
+        let options = JudgeOptions::default();
+        assert_eq!(options.fail_under, 70);
+        assert_eq!(options.fail_under, JudgeOptions::new().fail_under);
+    }
 }

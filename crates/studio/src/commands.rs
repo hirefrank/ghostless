@@ -244,8 +244,8 @@ pub fn open_file(
 /// - Always rejects protected Ghostless voice paths (even when `force` is `true`).
 /// - Enforces workspace containment when `workspace_root` is supplied.
 /// - Holds an exclusive OS advisory lock (`File::lock`) across the SHA-256
-///   conflict check and `atomic_write_text` rename so concurrent CLI and Studio
-///   writers cannot interleave between check and write.
+///   conflict check and `atomic_write_text` rename so concurrent Studio
+///   saves cannot interleave between check and write (the CLI does not take it).
 /// - When `expected_sha256` is non-empty and `!force`, hashes the current on-disk
 ///   contents (or `""` if missing) and returns `StudioError::Conflict` on mismatch.
 pub fn save_file(request: &SaveFileRequest) -> Result<SaveFileResponse, StudioError> {
