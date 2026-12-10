@@ -1235,6 +1235,7 @@ version = "0.1.0"
 dependencies = [
  "ghostless-cmd",
  "ghostless-studio",
+ "serde_json",
  "tauri",
  "tauri-build",
 ]
