@@ -544,6 +544,7 @@ export function mountApp(
   let autosaveEnabled = initPrefs?.autosave_workspace_files ?? true;
   let lastCursor: CursorPosition = { line: 1, col: 1, offset: 0 };
   let syncingEditor = false;
+  let renderedDocumentId: string | null = null;
   let buildingVoice = false;
   let destroyed = false;
   let judgeRequestSeq = 0;
@@ -847,8 +848,10 @@ export function mountApp(
     syncingEditor = true;
     try {
       editorHandle.setReadOnly(active.readOnly);
-      if (editorHandle.getValue() !== active.content) {
-        editorHandle.setValue(active.content);
+      const documentChanged = active.id !== renderedDocumentId;
+      renderedDocumentId = active.id;
+      if (documentChanged || editorHandle.getValue() !== active.content) {
+        editorHandle.setValue(active.content, { documentId: active.id });
       }
     } finally {
       syncingEditor = false;

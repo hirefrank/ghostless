@@ -372,4 +372,67 @@ describe("Voice Inspector panel and Voice Lens app integration", () => {
 
     app.destroy();
   });
+
+  it("keeps an in-progress voice note and its caret across inspector updates", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+
+    const invoker = vi.fn(async (cmd: string) => {
+      if (cmd === IPC_COMMANDS.judgeText) {
+        return aiIshReport();
+      }
+      return {};
+    });
+
+    const app = mountApp(root, {
+      ipc: createIpcClient(invoker),
+      voiceProject: "/writing/voice",
+      initialTabs: [
+        {
+          id: "draft.md",
+          title: "draft.md",
+          path: "/writing/drafts/draft.md",
+          content: "Draft text.",
+        },
+      ],
+    });
+
+    await app.judgeActiveTab();
+    const note = root.querySelector<HTMLTextAreaElement>(
+      '[data-testid="inspector-note-input"]',
+    );
+    expect(note).not.toBeNull();
+    note!.focus();
+    note!.value = "Prefer concrete verbs.";
+    note!.setSelectionRange(8, 8);
+    note!.dispatchEvent(new Event("input"));
+
+    // Toggling the voice lens sits right above the note box and re-renders.
+    app.setVoiceLensEnabled(false);
+    const afterToggle = root.querySelector<HTMLTextAreaElement>(
+      '[data-testid="inspector-note-input"]',
+    );
+    expect(afterToggle).not.toBe(note);
+    expect(afterToggle?.value).toBe("Prefer concrete verbs.");
+    expect(document.activeElement).toBe(afterToggle);
+    expect(afterToggle?.selectionStart).toBe(8);
+
+    // Every draft keystroke re-renders the panel too.
+    app.editor.view.dispatch({ changes: { from: 0, to: 0, insert: "x" } });
+    expect(
+      root.querySelector<HTMLTextAreaElement>('[data-testid="inspector-note-input"]')
+        ?.value,
+    ).toBe("Prefer concrete verbs.");
+
+    // Saving the note clears the draft.
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="inspector-save-style-note"]')
+      ?.click();
+    expect(
+      root.querySelector<HTMLTextAreaElement>('[data-testid="inspector-note-input"]')
+        ?.value,
+    ).toBe("");
+
+    app.destroy();
+  });
 });

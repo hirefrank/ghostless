@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { undo } from "@codemirror/commands";
 import { mountApp } from "../app.ts";
 import { createIpcClient, IPC_COMMANDS } from "../ipc.ts";
 import { verifyTabInvariants } from "../tabs-state.ts";
@@ -441,6 +442,72 @@ describe("Ghostless Studio app frame", () => {
     expect(previewPane?.hidden).toBe(true);
     expect(root.querySelector('[data-testid="status-doc"]')?.textContent).toContain(
       "voice/voice-guide.md · Read-only",
+    );
+
+    app.destroy();
+  });
+
+  it("keeps each writable tab's content across switches and never undoes across documents", () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+
+    const app = mountApp(root, {
+      initialTabs: [
+        {
+          id: "alpha.md",
+          title: "alpha.md",
+          path: "drafts/alpha.md",
+          content: "Alpha body.\n",
+        },
+        {
+          id: "beta.md",
+          title: "beta.md",
+          path: "drafts/beta.md",
+          content: "Beta body.\n",
+        },
+        {
+          id: "clone.md",
+          title: "clone.md",
+          path: "drafts/clone.md",
+          content: "Alpha body.\n\nMore alpha.",
+        },
+      ],
+    });
+
+    app.editor.view.dispatch({
+      changes: { from: app.editor.getValue().length, insert: "\nMore alpha." },
+    });
+    expect(app.getActiveTab()?.content).toBe("Alpha body.\n\nMore alpha.");
+    expect(app.getActiveTab()?.dirty).toBe(true);
+
+    // selectTab syncs the tab widget too, which used to re-enter activation
+    // with the previous document still on screen.
+    app.selectTab("beta.md");
+    expect(app.getActiveTab()?.id).toBe("beta.md");
+    expect(app.editor.getValue()).toBe("Beta body.\n");
+    expect(app.getActiveTab()?.content).toBe("Beta body.\n");
+    expect(app.getActiveTab()?.dirty).toBe(false);
+
+    // Undo right after a tab switch must not replay alpha.md's history.
+    undo(app.editor.view);
+    expect(app.editor.getValue()).toBe("Beta body.\n");
+    expect(app.getActiveTab()?.content).toBe("Beta body.\n");
+    expect(app.getActiveTab()?.dirty).toBe(false);
+
+    // Coming back still shows alpha.md's own edits.
+    app.selectTab("alpha.md");
+    expect(app.editor.getValue()).toBe("Alpha body.\n\nMore alpha.");
+    expect(app.getActiveTab()?.content).toBe("Alpha body.\n\nMore alpha.");
+    expect(app.getActiveTab()?.dirty).toBe(true);
+
+    // A different tab whose text matches still gets a clean history.
+    app.selectTab("clone.md");
+    expect(app.editor.getValue()).toBe("Alpha body.\n\nMore alpha.");
+    undo(app.editor.view);
+    expect(app.editor.getValue()).toBe("Alpha body.\n\nMore alpha.");
+    expect(app.getActiveTab()?.dirty).toBe(false);
+    expect(app.getTabs().find((tab) => tab.id === "alpha.md")?.content).toBe(
+      "Alpha body.\n\nMore alpha.",
     );
 
     app.destroy();

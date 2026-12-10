@@ -159,7 +159,9 @@ export function createUiTabs(options: UiTabsOptions): UiTabsHandle {
       return typeof live === "string" ? live : currentValue;
     },
     select(tabId: string) {
-      selectInternal(tabId, true);
+      // Programmatic sync (e.g. after a tab switch): never emit onChange, or
+      // the caller re-enters its own activation with a stale document.
+      selectInternal(tabId, false);
     },
     setTabLabel(tabId: string, label: string) {
       const btn = buttons.get(tabId);

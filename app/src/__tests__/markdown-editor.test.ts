@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { undo } from "@codemirror/commands";
 import { countWords, createMarkdownEditor } from "../editor/markdown-editor.ts";
 
 afterEach(() => {
@@ -46,6 +47,74 @@ describe("CodeMirror 6 Markdown editor", () => {
     expect(editor.view.state.readOnly).toBe(true);
     editor.setReadOnly(false);
     expect(editor.view.state.readOnly).toBe(false);
+
+    editor.destroy();
+  });
+
+  it("drops the previous document's undo history when a whole document is loaded", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const editor = createMarkdownEditor({
+      parent: host,
+      doc: "# First document\n",
+    });
+
+    editor.view.dispatch({
+      changes: { from: 0, to: 0, insert: "Edited " },
+    });
+    expect(editor.getValue()).toBe("Edited # First document\n");
+
+    // Tab switches load another document; undo must not replay this one.
+    editor.setValue("# Second document\n");
+    expect(undo(editor.view)).toBe(false);
+    expect(editor.getValue()).toBe("# Second document\n");
+
+    // Edits in the new document remain undoable.
+    editor.view.dispatch({ changes: { from: 0, to: 0, insert: "New " } });
+    expect(undo(editor.view)).toBe(true);
+    expect(editor.getValue()).toBe("# Second document\n");
+
+    editor.destroy();
+  });
+
+  it("drops undo history when switching to a document with identical text", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const editor = createMarkdownEditor({
+      parent: host,
+      doc: "Same text\n",
+    });
+    editor.setValue("Same text\n", { documentId: "doc-a" });
+
+    editor.view.dispatch({ changes: { from: 10, insert: "!" } });
+    expect(editor.getValue()).toBe("Same text\n!");
+
+    // Different tab, same text: the old tab's edit must still not be undoable.
+    editor.setValue("Same text\n!", { documentId: "doc-b" });
+    expect(undo(editor.view)).toBe(false);
+    expect(editor.getValue()).toBe("Same text\n!");
+
+    editor.destroy();
+  });
+
+  it("keeps readOnly and spellcheck after a whole document is loaded", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const editor = createMarkdownEditor({
+      parent: host,
+      doc: "Read only check",
+      readOnly: true,
+      spellcheck: true,
+    });
+
+    editor.setValue("Another document");
+    expect(editor.view.state.readOnly).toBe(true);
+    expect(
+      editor.view.contentDOM.getAttribute("spellcheck"),
+    ).toBe("true");
 
     editor.destroy();
   });

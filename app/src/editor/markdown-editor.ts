@@ -51,7 +51,10 @@ export interface MarkdownEditorOptions {
 export interface MarkdownEditorHandle {
   readonly view: EditorView;
   getValue(): string;
-  setValue(doc: string, options?: { readonly isolateUndo?: boolean }): void;
+  setValue(
+    doc: string,
+    options?: { readonly isolateUndo?: boolean; readonly documentId?: string },
+  ): void;
   setReadOnly(readOnly: boolean): void;
   setSpellcheck(enabled: boolean): void;
   setVoiceLens(input: VoiceLensInput): void;
@@ -88,6 +91,9 @@ export function createMarkdownEditor(
   const readOnlyCompartment = new Compartment();
   const spellcheckCompartment = new Compartment();
   const ariaLabel = options.ariaLabel ?? "Markdown editor";
+  let readOnlyValue = options.readOnly ?? false;
+  let spellcheckValue = options.spellcheck ?? false;
+  let documentId: string | undefined;
 
   const contentAttributesFor = (spellcheck: boolean) =>
     EditorView.contentAttributes.of({
@@ -113,8 +119,8 @@ export function createMarkdownEditor(
       options.onSearchClose ? { onClose: options.onSearchClose } : {},
     ),
     keymap.of([...defaultKeymap, ...historyKeymap]),
-    readOnlyCompartment.of(EditorState.readOnly.of(options.readOnly ?? false)),
-    spellcheckCompartment.of(contentAttributesFor(options.spellcheck ?? false)),
+    readOnlyCompartment.of(EditorState.readOnly.of(readOnlyValue)),
+    spellcheckCompartment.of(contentAttributesFor(spellcheckValue)),
     EditorView.updateListener.of((update) => {
       if (update.docChanged) {
         options.onChange?.(update.state.doc.toString());
@@ -139,29 +145,61 @@ export function createMarkdownEditor(
     parent: options.parent,
   });
 
+  // Rebuild the view state from scratch and reapply the live content settings.
+  // `history()` is one module-level field, so a reconfigure cannot clear it;
+  // a new state is the only way to drop the previous document's undo stack.
+  const replaceDocument = (doc: string) => {
+    view.setState(EditorState.create({ doc, extensions }));
+    view.dispatch({
+      effects: [
+        readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnlyValue)),
+        spellcheckCompartment.reconfigure(contentAttributesFor(spellcheckValue)),
+      ],
+    });
+    options.onCursorChange?.(cursorFromState(view.state));
+    options.onChange?.(doc);
+  };
+
   return {
     view,
     getValue() {
       return view.state.doc.toString();
     },
-    setValue(doc: string, setOpts?: { readonly isolateUndo?: boolean }) {
+    setValue(
+      doc: string,
+      setOpts?: { readonly isolateUndo?: boolean; readonly documentId?: string },
+    ) {
+      const nextDocumentId = setOpts?.documentId;
+      const sameDocument =
+        nextDocumentId === undefined || nextDocumentId === documentId;
+      if (nextDocumentId !== undefined) {
+        documentId = nextDocumentId;
+      }
       const current = view.state.doc.toString();
-      if (current === doc) {
+      if (sameDocument && current === doc) {
         return;
       }
-      view.dispatch({
-        changes: { from: 0, to: current.length, insert: doc },
-        ...(setOpts?.isolateUndo
-          ? { annotations: isolateHistory.of("full") }
-          : {}),
-      });
+      if (sameDocument && setOpts?.isolateUndo) {
+        view.dispatch({
+          changes: { from: 0, to: current.length, insert: doc },
+          annotations: isolateHistory.of("full"),
+        });
+        return;
+      }
+      // Loading another document (e.g. a tab switch) must not leave the old
+      // document's edits undoable here; undoing across documents would write
+      // one file's text into another. This also covers a switch to a document
+      // whose text happens to match.
+      replaceDocument(doc);
     },
     setReadOnly(readOnly: boolean) {
+      readOnlyValue = readOnly;
       view.dispatch({
         effects: readOnlyCompartment.reconfigure(EditorState.readOnly.of(readOnly)),
       });
     },
     setSpellcheck(enabled: boolean) {
+      spellcheckValue = enabled;
       view.dispatch({
         effects: spellcheckCompartment.reconfigure(contentAttributesFor(enabled)),
       });

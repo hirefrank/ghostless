@@ -100,9 +100,15 @@ describe("UI SDK wrappers", () => {
     expect(tabs.getValue()).toBe("draft.md");
     expect(tabs.element.querySelectorAll("ui-tabs-tab")).toHaveLength(2);
 
+    // Programmatic selection syncs the widget without pretending to be a user
+    // switch: callers are usually already mid-activation.
     tabs.select("notes.md");
     expect(tabs.getValue()).toBe("notes.md");
-    expect(onChange).toHaveBeenCalledWith("notes.md");
+    expect(onChange).not.toHaveBeenCalled();
+
+    // A real tab click still notifies.
+    tabs.getTabButton("draft.md")?.click();
+    expect(onChange).toHaveBeenCalledWith("draft.md");
   });
 
   it("renders createUiTree hierarchy and exposes selection", () => {

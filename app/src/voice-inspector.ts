@@ -178,6 +178,9 @@ export function createVoiceInspector(
 
   let activeTab: InspectorTabId = "voice";
   let visible = true;
+  // The note draft lives in the panel state, not the textarea node: every
+  // update() rebuilds the body, and typed text must survive that.
+  let pendingNote = "";
   let lastState: VoiceInspectorState = {
     hasVoiceProject: false,
     voiceLensEnabled: true,
@@ -516,6 +519,10 @@ export function createVoiceInspector(
       noteInput.rows = 2;
       noteInput.placeholder = "Save a durable rule (STYLE.md) or reader note (AUDIENCE.md)…";
       noteInput.dataset["testid"] = "inspector-note-input";
+      noteInput.value = pendingNote;
+      noteInput.addEventListener("input", () => {
+        pendingNote = noteInput.value;
+      });
       noteBox.appendChild(noteInput);
 
       const noteActions = document.createElement("div");
@@ -529,6 +536,7 @@ export function createVoiceInspector(
             if (text.length === 0) {
               return;
             }
+            pendingNote = "";
             noteInput.value = "";
             void callbacks.onSaveNote?.("style", text);
           },
@@ -543,6 +551,7 @@ export function createVoiceInspector(
             if (text.length === 0) {
               return;
             }
+            pendingNote = "";
             noteInput.value = "";
             void callbacks.onSaveNote?.("audience", text);
           },
@@ -580,10 +589,24 @@ export function createVoiceInspector(
     return col;
   };
 
+  const noteInputIn = (): HTMLTextAreaElement | null =>
+    body.querySelector<HTMLTextAreaElement>('[data-testid="inspector-note-input"]');
+
   const render = () => {
+    const focusedNote = noteInputIn();
+    const hadNoteFocus = focusedNote !== null && focusedNote === document.activeElement;
+    const caret = hadNoteFocus ? focusedNote.selectionStart : 0;
     body.replaceChildren(
       activeTab === "outline" ? renderOutlineTab(lastState) : renderVoiceTab(lastState),
     );
+    if (hadNoteFocus) {
+      const nextNote = noteInputIn();
+      if (nextNote) {
+        nextNote.focus();
+        const offset = Math.min(caret, nextNote.value.length);
+        nextNote.setSelectionRange(offset, offset);
+      }
+    }
   };
 
   render();
