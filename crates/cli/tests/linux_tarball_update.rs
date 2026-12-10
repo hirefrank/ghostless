@@ -12,7 +12,8 @@ use base64::engine::general_purpose::STANDARD as BASE64_STANDARD;
 use flate2::read::GzDecoder;
 use ghostless_core::updater::{
     EMBEDDED_UPDATER_PUBLIC_KEY, HttpClient, LINUX_X86_64_TARBALL_PLATFORM, LatestManifest,
-    TarballUpdateConfig, UpdateOutcome, UpdaterError, perform_tarball_update,
+    TarballUpdateConfig, UpdateOutcome, UpdaterError, parse_updater_public_key,
+    perform_tarball_update, verify_minisign_artifact,
 };
 use minisign::{PublicKeyBox, SecretKeyBox};
 use tar::Archive;
@@ -200,7 +201,12 @@ fn linux_tarball_script_builds_expected_layout_and_updates_end_to_end() {
     )
     .unwrap();
     let sig_file = tmp.path().join("ghostless-0.2.0-linux-x86_64.tar.gz.sig");
-    fs::write(&sig_file, sig_box.to_string()).unwrap();
+    // `tauri signer sign` writes the box base64-encoded on a single line.
+    fs::write(
+        &sig_file,
+        BASE64_STANDARD.encode(sig_box.to_string().as_bytes()),
+    )
+    .unwrap();
 
     let tarball_url = "https://github.com/hirefrank/ghostless/releases/download/v0.2.0/ghostless-0.2.0-linux-x86_64.tar.gz";
     let signed_run = Command::new(&script)
@@ -297,4 +303,117 @@ fn linux_tarball_script_builds_expected_layout_and_updates_end_to_end() {
         String::from_utf8(run_new.stdout).unwrap().trim(),
         "ghostless 0.2.0-updated"
     );
+}
+
+#[test]
+fn signature_file_accepts_raw_minisign_box() {
+    let script = repo_root().join("scripts/build_linux_tarball.sh");
+    let tmp = TempDir::new().unwrap();
+    let (tauri_pubkey, pk, sk) = load_test_only_keypair();
+    let verifier_pk = parse_updater_public_key(&tauri_pubkey).unwrap();
+    let payload: &[u8] = b"release tarball bytes";
+    let sig_box = minisign::sign(
+        Some(&pk),
+        &sk,
+        Cursor::new(payload),
+        Some("timestamp:1765300000\tfile:ghostless-0.2.0-linux-x86_64.tar.gz\tversion:0.2.0"),
+        Some("signature from TEST-ONLY minisign secret key"),
+    )
+    .unwrap();
+    let raw_sig = tmp.path().join("raw.sig");
+    fs::write(&raw_sig, sig_box.to_string()).unwrap();
+    let manifest_path = tmp.path().join("latest.json");
+
+    let run = Command::new(&script)
+        .args([
+            "--manifest-only",
+            "--version",
+            "0.2.0",
+            "--target",
+            "linux-x86_64",
+            "--manifest",
+            manifest_path.to_str().unwrap(),
+            "--download-url",
+            "https://example.test/ghostless-0.2.0-linux-x86_64.tar.gz",
+            "--signature-file",
+            raw_sig.to_str().unwrap(),
+            "--pub-date",
+            "2026-12-09T12:00:00Z",
+        ])
+        .output()
+        .expect("run build_linux_tarball.sh");
+    assert!(
+        run.status.success(),
+        "raw-box manifest update failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let manifest = LatestManifest::from_json_bytes(&fs::read(&manifest_path).unwrap()).unwrap();
+    let signature = &manifest.platforms[LINUX_X86_64_TARBALL_PLATFORM].signature;
+    assert_eq!(
+        signature,
+        &BASE64_STANDARD.encode(sig_box.to_string().as_bytes()),
+        "a raw box must be base64-encoded exactly once"
+    );
+    let verified = verify_minisign_artifact(payload, signature, "0.2.0", &verifier_pk).unwrap();
+    assert_eq!(verified.to_string(), "0.2.0");
+}
+
+#[test]
+fn release_manifest_builder_signature_verifies() {
+    let root = repo_root();
+    let tmp = TempDir::new().unwrap();
+    let (tauri_pubkey, pk, sk) = load_test_only_keypair();
+    let verifier_pk = parse_updater_public_key(&tauri_pubkey).unwrap();
+    let asset_name = "ghostless-0.2.0-linux-x86_64.tar.gz";
+    let payload: &[u8] = b"tarball payload signed for the shared manifest";
+    let artifact = tmp.path().join(asset_name);
+    fs::write(&artifact, payload).unwrap();
+
+    let sig_box = minisign::sign(
+        Some(&pk),
+        &sk,
+        Cursor::new(payload),
+        Some("timestamp:1765300000\tfile:ghostless-0.2.0-linux-x86_64.tar.gz\tversion:0.2.0"),
+        Some("signature from TEST-ONLY minisign secret key"),
+    )
+    .unwrap();
+    fs::write(
+        tmp.path().join(format!("{asset_name}.sig")),
+        BASE64_STANDARD.encode(sig_box.to_string().as_bytes()),
+    )
+    .unwrap();
+
+    let manifest_path = tmp.path().join("latest.json");
+    let run = Command::new("python3")
+        .arg(root.join("scripts/build_release_manifest.py"))
+        .arg("--version")
+        .arg("0.2.0")
+        .arg("--tag")
+        .arg("v0.2.0")
+        .arg("--repo")
+        .arg("hirefrank/ghostless")
+        .arg("--artifacts-dir")
+        .arg(tmp.path())
+        .arg("--platform")
+        .arg(format!("linux-x86_64-tarball:{asset_name}"))
+        .arg("--pub-date")
+        .arg("2026-12-09T12:00:00Z")
+        .arg("--out")
+        .arg(&manifest_path)
+        .output()
+        .expect("run build_release_manifest.py");
+    assert!(
+        run.status.success(),
+        "build_release_manifest.py failed:\nstdout: {}\nstderr: {}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+
+    let manifest = LatestManifest::from_json_bytes(&fs::read(&manifest_path).unwrap()).unwrap();
+    let signature = &manifest.platforms[LINUX_X86_64_TARBALL_PLATFORM].signature;
+    let verified =
+        verify_minisign_artifact(payload, signature, &manifest.version, &verifier_pk).unwrap();
+    assert_eq!(verified.to_string(), "0.2.0");
 }

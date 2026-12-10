@@ -27,7 +27,7 @@ Options:
   --manifest-only         Update --manifest without rebuilding the .tar.gz archive
   --download-url URL      Download URL for --manifest (default: GitHub release URL)
   --signature SIG         Base64-encoded minisign signature for --manifest
-  --signature-file PATH   Path to a raw minisign .sig file (base64-encoded for --manifest)
+  --signature-file PATH   Path to a .sig file (Tauri base64 box or raw minisign box)
   --notes TEXT            Optional release notes for --manifest
   --pub-date ISO          Optional UTC ISO-8601 timestamp for --manifest
   -h, --help              Show this help text
@@ -336,8 +336,14 @@ import base64
 import pathlib
 import sys
 
-raw = pathlib.Path(sys.argv[1]).read_bytes()
-print(base64.b64encode(raw).decode("ascii"))
+# Tauri writes the .sig file as a single base64 line, so use that text as the
+# manifest signature unchanged (mirrors scripts/build_release_manifest.py).
+# A raw minisign box is accepted too and is base64-encoded exactly once.
+raw = pathlib.Path(sys.argv[1]).read_text(encoding="utf-8")
+if raw.startswith("untrusted comment:"):
+    print(base64.b64encode(raw.encode("utf-8")).decode("ascii"))
+else:
+    print("".join(raw.split()))
 PY
 )"
   fi

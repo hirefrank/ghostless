@@ -327,9 +327,12 @@ jobs:
           set -euo pipefail
           work="$(mktemp -d)"
           tar -xzf "dist/ghostless-${VERSION}-linux-x86_64.tar.gz" -C "$work"
-          GHOSTLESS_NO_UPDATE=1 \
-            "$work/ghostless-${VERSION}-linux-x86_64/ghostless" --version
+          reported="$(GHOSTLESS_NO_UPDATE=1 \
+            "$work/ghostless-${VERSION}-linux-x86_64/ghostless" --version)"
           rm -rf "$work"
+          # The tarball has no package.json, so this is the version embedded from
+          # Cargo.toml at build time -- the same value `ghostless update` compares.
+          test "$reported" = "ghostless ${VERSION}"
       - name: Upload Linux tarball
         uses: actions/upload-artifact@v7
         with:

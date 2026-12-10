@@ -593,13 +593,17 @@ class VersionFileTests(unittest.TestCase):
         self.assertIsInstance(version, str)
         self.assertTrue(version)
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        cargo = (ROOT / "editor" / "Cargo.toml").read_text(encoding="utf-8")
+        editor_cargo = (ROOT / "editor" / "Cargo.toml").read_text(encoding="utf-8")
+        workspace_cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
+        tauri_conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
 
         self.assertEqual(package["name"], "ghostless")
         self.assertEqual(__version__, version)
         self.assertIn(f'version = "{version}"', pyproject)
         self.assertIn('name = "ghostless"', pyproject)
-        self.assertEqual(_cargo_package_version(cargo), version)
+        self.assertEqual(_cargo_package_version(editor_cargo), version)
+        self.assertEqual(_cargo_package_version(workspace_cargo, "workspace.package"), version)
+        self.assertEqual(tauri_conf["version"], version)
         for skill in ("ghostless-draft", "ghostless-edit", "ghostless-learn"):
             text = (ROOT / "skills" / skill / "SKILL.md").read_text(encoding="utf-8")
             self.assertEqual(_skill_metadata_version(text), version, skill)
@@ -769,16 +773,17 @@ class StaleDeletionTests(unittest.TestCase):
                 self.assertIn(rel, stale)
 
 
-def _cargo_package_version(cargo: str) -> str:
-    in_package = False
+def _cargo_package_version(cargo: str, section: str = "package") -> str:
+    header = f"[{section}]"
+    in_section = False
     for line in cargo.splitlines():
         stripped = line.strip()
         if stripped.startswith("["):
-            in_package = stripped == "[package]"
+            in_section = stripped == header
             continue
-        if in_package and stripped.startswith("version"):
+        if in_section and stripped.startswith("version"):
             return stripped.split("=", 1)[1].strip().strip('"')
-    raise AssertionError("editor/Cargo.toml has no [package] version")
+    raise AssertionError(f"Cargo.toml has no {header} version")
 
 
 def _skill_metadata_version(text: str) -> str:
