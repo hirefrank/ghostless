@@ -992,7 +992,9 @@ fn walk_texts(dir: &Path, out: &mut Vec<PathBuf>) {
         let Ok(ft) = entry.file_type() else {
             continue;
         };
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
+        // Match the Python oracle (`Path.rglob`): never descend into symlinked
+        // directories, which would duplicate pieces or recurse forever.
+        if ft.is_dir() {
             walk_texts(&path, out);
         } else if ft.is_file() || (ft.is_symlink() && path.is_file()) {
             let Some(name) = path.file_name().and_then(|n| n.to_str()) else {

@@ -597,6 +597,32 @@ fn project_build_tiers_sections_bans_and_bronze_threshold() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn project_walkers_do_not_follow_symlinked_directories() {
+    let tmp = TempDir::new().unwrap();
+    let project = tmp.path().join("voice");
+    init_project(&project, false, false).unwrap();
+    fs::write(project.join("corpus/gold/a.md"), "Real prose.\n").unwrap();
+
+    // A self-referential directory link must not be walked (Python's rglob
+    // never descends into symlinked directories).
+    std::os::unix::fs::symlink(project.join("corpus"), project.join("corpus/gold/loop")).unwrap();
+
+    // Neither may a directory link to a folder outside the project.
+    let outside = tmp.path().join("outside");
+    fs::create_dir_all(&outside).unwrap();
+    fs::write(outside.join("notes.md"), "Outside prose.\n").unwrap();
+    std::os::unix::fs::symlink(&outside, project.join("corpus/gold/notes")).unwrap();
+
+    let pieces = discover(&project, &load_manifest(&project).unwrap()).unwrap();
+    let paths: Vec<&str> = pieces.iter().map(|p| p.path.as_str()).collect();
+    assert_eq!(paths, ["corpus/gold/a.md"]);
+
+    build_voice(&project).unwrap();
+    assert!(stale_inputs(&project).is_empty());
+}
+
 #[test]
 fn project_save_note_idempotency_prefix_and_newline_collapse() {
     let tmp = TempDir::new().unwrap();

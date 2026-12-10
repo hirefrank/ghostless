@@ -198,7 +198,9 @@ fn walk_inputs(dir: &Path, root: &Path, suffixes: &[&str], out: &mut Vec<PathBuf
         let Ok(ft) = entry.file_type() else {
             continue;
         };
-        if ft.is_dir() || (ft.is_symlink() && path.is_dir()) {
+        // Match the Python oracle (`Path.rglob`): never descend into symlinked
+        // directories, which would loop forever or track untracked inputs.
+        if ft.is_dir() {
             walk_inputs(&path, root, suffixes, out);
         } else if ft.is_file() || (ft.is_symlink() && path.is_file()) {
             let Ok(rel) = path.strip_prefix(root) else {

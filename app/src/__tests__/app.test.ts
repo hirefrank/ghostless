@@ -512,6 +512,54 @@ describe("Ghostless Studio app frame", () => {
 
     app.destroy();
   });
+
+  it("opens voice-project docs that live outside the workspace root", async () => {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+
+    const invoker = vi.fn(async (cmd: string, _args?: Record<string, unknown>) => {
+      switch (cmd) {
+        case IPC_COMMANDS.resolveProject:
+          return { project: "/writing", source: "ancestor", name: "Essay Voice" };
+        case IPC_COMMANDS.scanWorkspace:
+          return {
+            root: "/writing/drafts",
+            voiceProject: "/writing",
+            defaultExpanded: [],
+            nodes: [],
+          };
+        case IPC_COMMANDS.sessionsList:
+          return [];
+        case IPC_COMMANDS.openFile:
+          return {
+            path: "/writing/voice-guide.md",
+            relPath: "voice-guide.md",
+            name: "voice-guide.md",
+            content: "# Voice Guide\n",
+            sha256: "sha-guide",
+            readOnly: true,
+            kind: "readOnlyImmutable",
+          };
+        default:
+          return {};
+      }
+    });
+
+    const app = mountApp(root, { ipc: createIpcClient(invoker) });
+    await app.loadWorkspace("/writing/drafts");
+
+    const outcome = await app.openFile("/writing/voice-guide.md");
+    expect(outcome?.action).toBe("opened");
+    expect(app.editor.getValue()).toBe("# Voice Guide\n");
+
+    const openCall = invoker.mock.calls.find(([cmd]) => cmd === IPC_COMMANDS.openFile);
+    expect(openCall?.[1]).toEqual({
+      path: "/writing/voice-guide.md",
+      voiceProject: "/writing",
+    });
+
+    app.destroy();
+  });
 });
 
 describe("Launch targets", () => {

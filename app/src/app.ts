@@ -3402,9 +3402,13 @@ export function mountApp(
     }
 
     try {
+      // The voice project may be an ancestor of the workspace, so its docs are
+      // outside the workspace root; only claim the root for files it contains.
       const opened = await client.openFile({
         path,
-        ...(workspaceRoot !== null ? { workspaceRoot } : {}),
+        ...(workspaceRoot !== null && isPathUnderDir(workspaceRoot, path)
+          ? { workspaceRoot }
+          : {}),
         ...(voiceProject !== null ? { voiceProject } : {}),
       });
 
