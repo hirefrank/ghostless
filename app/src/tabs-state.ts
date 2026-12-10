@@ -57,6 +57,8 @@ export interface DocumentTab {
   readonly sessionSection?: string | null;
   sessionFinished: boolean;
   mirrorPath: string | null;
+  /** SHA-256 baseline the autosave mirror must still match before writing. */
+  mirrorExpectedSha256: string | null;
   sessionLocalOnly: boolean;
   lastSaveError: string | null;
   externalConflict: ExternalConflictInfo | null;
@@ -113,6 +115,8 @@ export interface OpenSessionTabInput {
   readonly sessionFinished?: boolean;
   /** Requested writable workspace file to mirror edits into, if any. */
   readonly mirrorPath?: string | null;
+  /** SHA-256 of `mirrorPath` when it still matched the session baseline. */
+  readonly mirrorExpectedSha256?: string | null;
 }
 
 export interface OpenTabOutcome {
@@ -232,6 +236,7 @@ export class TabManager {
         ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
         sessionFinished: input.sessionFinished ?? false,
         mirrorPath: canClaimMirror ? requestedMirror : null,
+        mirrorExpectedSha256: null,
         sessionLocalOnly:
           input.sessionId !== undefined &&
           input.sessionId !== null &&
@@ -327,6 +332,7 @@ export class TabManager {
       beforeContent: null,
       sessionFinished: false,
       mirrorPath: null,
+      mirrorExpectedSha256: null,
       sessionLocalOnly: false,
       lastSaveError: null,
       externalConflict: null,
@@ -351,6 +357,7 @@ export class TabManager {
     }
 
     let mirrorPath: string | null = null;
+    let mirrorExpectedSha256: string | null = null;
     let sessionLocalOnly = false;
     let notice: string | null = null;
 
@@ -363,6 +370,7 @@ export class TabManager {
           "The linked workspace file is open in another tab. Editing the session copy.";
       } else {
         mirrorPath = normalizedMirror;
+        mirrorExpectedSha256 = input.mirrorExpectedSha256 ?? null;
       }
     }
 
@@ -386,6 +394,7 @@ export class TabManager {
       ...(input.sessionSection !== undefined ? { sessionSection: input.sessionSection } : {}),
       sessionFinished: input.sessionFinished ?? input.readOnly,
       mirrorPath,
+      mirrorExpectedSha256,
       sessionLocalOnly,
       lastSaveError: null,
       externalConflict: null,
@@ -415,10 +424,12 @@ export class TabManager {
     const normalized = normalizePathKey(mirrorPath);
     if (this.isFileOwnedByOtherTab(normalized, tab.id)) {
       tab.mirrorPath = null;
+      tab.mirrorExpectedSha256 = null;
       tab.sessionLocalOnly = true;
       return false;
     }
     tab.mirrorPath = normalized;
+    tab.mirrorExpectedSha256 = null;
     tab.sessionLocalOnly = false;
     return true;
   }
@@ -433,6 +444,7 @@ export class TabManager {
       return;
     }
     tab.mirrorPath = null;
+    tab.mirrorExpectedSha256 = null;
     if (tab.sessionId !== null) {
       tab.sessionLocalOnly = true;
     }
@@ -460,6 +472,7 @@ export class TabManager {
     (tab as { kind?: FileKind }).kind = "readOnlyImmutable";
     tab.sessionFinished = true;
     tab.mirrorPath = null;
+    tab.mirrorExpectedSha256 = null;
     tab.sessionLocalOnly = false;
     tab.dirty = false;
     tab.savedContent = tab.content;

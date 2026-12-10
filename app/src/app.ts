@@ -57,6 +57,7 @@ import {
   type FontChoice,
   type IpcClient,
   type JudgeTextResult,
+  type LaunchOptionsResult,
   type MeasurePreset,
   type PromoteResult,
   type RecoveryEntry,
@@ -312,6 +313,10 @@ const MAX_SEARCH_FILE_BYTES = 2 * 1024 * 1024;
 function platformModLabel(): "Cmd" | "Ctrl" {
   const nav = typeof navigator !== "undefined" ? navigator.platform ?? "" : "";
   return /mac/i.test(nav) ? "Cmd" : "Ctrl";
+}
+
+function normalizeNewlines(text: string): string {
+  return text.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
 }
 
 function flattenWorkspaceFiles(
@@ -3359,6 +3364,9 @@ export function mountApp(
         ...(tab.voiceProject !== null ? { voiceProject: tab.voiceProject } : {}),
         ...(tab.sessionId !== null ? { sessionId: tab.sessionId } : {}),
         ...(tab.mirrorPath !== null ? { mirrorPath: tab.mirrorPath } : {}),
+        ...(tab.mirrorExpectedSha256 !== null
+          ? { mirrorExpectedSha256: tab.mirrorExpectedSha256 }
+          : {}),
       });
     } catch {
       // Ignore registration failure outside Tauri runtime.
@@ -3457,6 +3465,40 @@ export function mountApp(
         beforeContent = null;
       }
 
+      // A linked draft is only writable while it still matches the session
+      // baseline; otherwise the tab stays a session-local copy.
+      let mirrorPath: string | null = sessionOpts.mirrorPath ?? null;
+      let mirrorExpectedSha256: string | null = null;
+      let mirrorNotice: string | null = null;
+      if (
+        mirrorPath !== null &&
+        sessionOpts.readOnly !== true &&
+        !tabManager.findByFilePath(mirrorPath)
+      ) {
+        try {
+          const linked = await client.openFile({
+            path: mirrorPath,
+            ...(workspaceRoot !== null ? { workspaceRoot } : {}),
+            voiceProject: sessionOpts.voiceProject,
+          });
+          if (beforeContent === null) {
+            mirrorPath = null;
+            mirrorNotice = "Session baseline is unavailable; editing the session copy.";
+          } else if (
+            normalizeNewlines(linked.content) === normalizeNewlines(beforeContent)
+          ) {
+            mirrorExpectedSha256 = linked.sha256;
+          } else {
+            mirrorPath = null;
+            mirrorNotice =
+              "Linked draft changed since the session started; editing the session copy.";
+          }
+        } catch {
+          mirrorPath = null;
+          mirrorNotice = "Linked draft could not be opened; editing the session copy.";
+        }
+      }
+
       const outcome = tabManager.openSessionTab({
         voiceProject: sessionOpts.voiceProject,
         sessionId: sessionOpts.sessionId,
@@ -3471,14 +3513,15 @@ export function mountApp(
         content: opened.content,
         sha256: opened.sha256,
         readOnly: sessionOpts.readOnly ?? opened.readOnly,
-        mirrorPath: sessionOpts.mirrorPath ?? null,
+        mirrorPath,
+        ...(mirrorExpectedSha256 !== null ? { mirrorExpectedSha256 } : {}),
       });
 
       syncTabsUi();
       renderActiveTabInEditor();
       const recovered = await registerAndCheckRecovery(outcome.tab);
       if (!recovered) {
-        setStatus(outcome.notice ?? `Opened session ${sessionOpts.sessionId}`);
+        setStatus(outcome.notice ?? mirrorNotice ?? `Opened session ${sessionOpts.sessionId}`);
       }
       scheduleJudge();
       return outcome;
@@ -3584,19 +3627,134 @@ export function mountApp(
     }
   };
 
+  const resolveLaunchVoiceProject = async (
+    ...hints: readonly (string | null | undefined)[]
+  ): Promise<string | null> => {
+    if (voiceProject !== null) {
+      return voiceProject;
+    }
+    for (const hint of hints) {
+      if (!hint) {
+        continue;
+      }
+      const resolved = await client.resolveProject({ path: hint });
+      if (resolved.project !== null) {
+        return resolved.project;
+      }
+    }
+    const resolved = await client.resolveProject();
+    return resolved.project;
+  };
+
+  const openLaunchedSession = async (
+    sessionId: string,
+    mirrorDraft: string | null = null,
+  ): Promise<void> => {
+    const project = await resolveLaunchVoiceProject();
+    if (project === null) {
+      setStatus(
+        `Cannot open session ${sessionId}: no Ghostless project found (pass --project)`,
+      );
+      return;
+    }
+    voiceProject = project;
+    const sessions = await client.sessionsList({ project });
+    const summary = sessions.find((session) => session.id === sessionId) ?? null;
+    const root = project.replace(/\/+$/, "");
+    await openSession({
+      voiceProject: project,
+      sessionId,
+      afterPath: summary?.afterPath ?? `${root}/sessions/${sessionId}/after.md`,
+      beforePath: summary?.beforePath ?? `${root}/sessions/${sessionId}/before.md`,
+      title: summary?.sourceDraftName ?? sessionId,
+      origin: summary?.origin ?? null,
+      section: summary?.section ?? null,
+      readOnly: summary?.status === "finished",
+      mirrorPath: mirrorDraft,
+    });
+  };
+
+  const startLaunchedSession = async (
+    draft: string,
+    startOpts: {
+      readonly section?: string | null;
+      readonly origin?: string | null;
+      readonly sources?: readonly string[];
+      readonly mirrorDraft?: string | null;
+    } = {},
+  ): Promise<void> => {
+    const project = await resolveLaunchVoiceProject(draft);
+    if (project === null) {
+      setStatus(`Cannot start a session for ${draft}: no Ghostless project found`);
+      await openFile(draft);
+      return;
+    }
+    voiceProject = project;
+    const origin = startOpts.origin === "writer-first" ? "writer-first" : "ai-first";
+    const started = await client.sessionStart({
+      project,
+      draft,
+      ...(startOpts.section ? { section: startOpts.section } : {}),
+      origin,
+      ...(startOpts.sources && startOpts.sources.length > 0
+        ? { sources: startOpts.sources }
+        : {}),
+    });
+    const sessionId = typeof started["id"] === "string" ? started["id"] : null;
+    if (sessionId === null) {
+      throw new Error(`ghostless start returned no session id for ${draft}`);
+    }
+    const relPath =
+      typeof started["path"] === "string" && started["path"].length > 0
+        ? started["path"].replace(/^\/+|\/+$/g, "")
+        : `sessions/${sessionId}`;
+    const root = project.replace(/\/+$/, "");
+    await openSession({
+      voiceProject: project,
+      sessionId,
+      afterPath: `${root}/${relPath}/after.md`,
+      beforePath: `${root}/${relPath}/before.md`,
+      title:
+        typeof started["sourceDraftName"] === "string"
+          ? started["sourceDraftName"]
+          : basenameOf(draft),
+      origin,
+      ...(typeof started["section"] === "string" ? { section: started["section"] } : {}),
+      readOnly: false,
+      mirrorPath: startOpts.mirrorDraft ?? null,
+    });
+  };
+
   const bootstrapFromLaunch = async (): Promise<void> => {
     const persisted = await loadPersistedState();
+    let launch: LaunchOptionsResult;
     try {
-      const launch = await client.getLaunchOptions();
-      if (launch.project) {
-        voiceProject = launch.project;
-      }
+      launch = await client.getLaunchOptions();
+    } catch {
+      // Outside Tauri runtime (e.g. standalone Vite browser preview), stay in default state.
+      return;
+    }
+    if (launch.project) {
+      voiceProject = launch.project;
+    }
+    try {
       if (launch.target.kind === "folder") {
         await loadWorkspace(launch.target.folder, {
           ...(launch.project ? { voiceProject: launch.project } : {}),
         });
-      } else if (launch.target.kind === "draft" || launch.target.kind === "edit") {
-        await openFile(launch.target.draft);
+      } else if (launch.target.kind === "edit") {
+        await startLaunchedSession(launch.target.draft, {
+          section: launch.target.section ?? null,
+          origin: launch.target.origin,
+          sources: launch.target.sources,
+          mirrorDraft: launch.target.draft,
+        });
+      } else if (launch.target.kind === "draft") {
+        await startLaunchedSession(launch.target.draft, {
+          mirrorDraft: launch.target.linkDraft ? launch.target.draft : null,
+        });
+      } else if (launch.target.kind === "session") {
+        await openLaunchedSession(launch.target.sessionId, launch.target.linkDraft ?? null);
       } else if (
         launch.target.kind === "default" &&
         workspaceRoot === null &&
@@ -3610,8 +3768,8 @@ export function mountApp(
           // Last workspace may no longer exist; stay in default state.
         }
       }
-    } catch {
-      // Outside Tauri runtime (e.g. standalone Vite browser preview), stay in default state.
+    } catch (error) {
+      setStatus(formatIpcError(error, "launch target"));
     }
   };
 

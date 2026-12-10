@@ -513,3 +513,237 @@ describe("Ghostless Studio app frame", () => {
     app.destroy();
   });
 });
+
+describe("Launch targets", () => {
+  const PERSISTED_STATE = {
+    recent_workspaces: [],
+    last_workspace: null,
+    last_open_files: {},
+    session_links: {},
+    ui: {
+      sidebar_open: true,
+      sidebar_width: 248,
+      inspector_open: false,
+      inspector_width: 300,
+      autosave_workspace_files: true,
+      theme: "system",
+      font_family: "sans",
+      font_size: 16.5,
+      measure: "medium",
+      show_all_files: false,
+      voice_lens: true,
+      spellcheck: false,
+    },
+  };
+
+  function mountWithLaunch(
+    target: Record<string, unknown>,
+    extra: (cmd: string, args?: Record<string, unknown>) => unknown = () => undefined,
+  ) {
+    const root = document.createElement("div");
+    document.body.appendChild(root);
+    const invoker = vi.fn(async (cmd: string, args?: Record<string, unknown>) => {
+      switch (cmd) {
+        case IPC_COMMANDS.loadEditorState:
+          return PERSISTED_STATE;
+        case IPC_COMMANDS.getLaunchOptions:
+          return { project: "/w/voice", target };
+        case IPC_COMMANDS.registerDocument:
+        case IPC_COMMANDS.checkRecovery:
+          return null;
+        default:
+          return extra(cmd, args) ?? {};
+      }
+    });
+    const app = mountApp(root, { ipc: createIpcClient(invoker, async () => () => {}) });
+    return { root, invoker, app };
+  }
+
+  it("opens an existing session target with its before.md baseline and session state", async () => {
+    const { root, invoker, app } = mountWithLaunch(
+      { kind: "session", sessionId: "2026-12-09-essay", linkDraft: null, json: false },
+      (cmd, args) => {
+        switch (cmd) {
+          case IPC_COMMANDS.sessionsList:
+            return [
+              {
+                id: "2026-12-09-essay",
+                status: "editing",
+                path: "sessions/2026-12-09-essay",
+                afterPath: "/w/voice/sessions/2026-12-09-essay/after.md",
+                beforePath: "/w/voice/sessions/2026-12-09-essay/before.md",
+                sourceDraftName: "essay.md",
+                section: "essays",
+                origin: "writer-first",
+              },
+            ];
+          case IPC_COMMANDS.openFile: {
+            const path = String(args?.["path"] ?? "");
+            return {
+              path,
+              name: path.endsWith("before.md") ? "before.md" : "after.md",
+              content: "Original essay.\n",
+              sha256: path.endsWith("before.md") ? "sha-before" : "sha-after",
+              readOnly: true,
+              kind: "readOnlyImmutable",
+            };
+          }
+          default:
+            return undefined;
+        }
+      },
+    );
+
+    await app.bootstrapFromLaunch();
+
+    expect(invoker).toHaveBeenCalledWith(IPC_COMMANDS.sessionsList, {
+      project: "/w/voice",
+    });
+    expect(invoker).toHaveBeenCalledWith(IPC_COMMANDS.openFile, {
+      path: "/w/voice/sessions/2026-12-09-essay/after.md",
+      voiceProject: "/w/voice",
+    });
+    const tab = app.getActiveTab();
+    expect(tab?.sessionId).toBe("2026-12-09-essay");
+    expect(tab?.voiceProject).toBe("/w/voice");
+    expect(tab?.title).toBe("essay.md");
+    expect(tab?.beforeContent).toBe("Original essay.\n");
+    expect(tab?.readOnly).toBe(false);
+    expect(tab?.sessionOrigin).toBe("writer-first");
+    expect(tab?.sessionSection).toBe("essays");
+    expect(
+      root.querySelector('[data-toolbar-item="finish-session"]')?.hasAttribute("disabled"),
+    ).toBe(false);
+    expect(
+      root.querySelector('[data-toolbar-item="toggle-compare"]')?.hasAttribute("disabled"),
+    ).toBe(false);
+    expect(root.querySelector('[data-testid="status-message"]')?.textContent).toBe(
+      "Opened session 2026-12-09-essay",
+    );
+
+    app.destroy();
+  });
+
+  it("starts an edit session for an edit target and links the draft", async () => {
+    const { invoker, app } = mountWithLaunch(
+      {
+        kind: "edit",
+        draft: "/w/drafts/essay.md",
+        section: "essays",
+        origin: "writer-first",
+        sources: ["notes"],
+        json: false,
+      },
+      (cmd, args) => {
+        switch (cmd) {
+          case IPC_COMMANDS.sessionStart:
+            return {
+              id: "2026-12-10-essay",
+              path: "sessions/2026-12-10-essay",
+              section: "essays",
+              origin: "writer-first",
+              sourceDraftName: "essay.md",
+            };
+          case IPC_COMMANDS.openFile: {
+            const path = String(args?.["path"] ?? "");
+            return {
+              path,
+              name: path.split("/").pop() ?? path,
+              content: "Essay body.\n",
+              sha256: path.endsWith("essay.md") ? "sha-draft" : "sha-session",
+              readOnly: path.endsWith("essay.md") ? false : true,
+              kind: "writing",
+            };
+          }
+          default:
+            return undefined;
+        }
+      },
+    );
+
+    await app.bootstrapFromLaunch();
+
+    expect(invoker).toHaveBeenCalledWith(IPC_COMMANDS.sessionStart, {
+      project: "/w/voice",
+      draft: "/w/drafts/essay.md",
+      section: "essays",
+      origin: "writer-first",
+      sources: ["notes"],
+    });
+    const tab = app.getActiveTab();
+    expect(tab?.sessionId).toBe("2026-12-10-essay");
+    expect(tab?.beforeContent).toBe("Essay body.\n");
+    expect(tab?.readOnly).toBe(false);
+    expect(tab?.mirrorPath).toBe("/w/drafts/essay.md");
+    expect(tab?.mirrorExpectedSha256).toBe("sha-draft");
+    expect(invoker).toHaveBeenCalledWith(
+      IPC_COMMANDS.registerDocument,
+      expect.objectContaining({
+        registration: expect.objectContaining({
+          mirrorPath: "/w/drafts/essay.md",
+          mirrorExpectedSha256: "sha-draft",
+        }),
+      }),
+    );
+
+    app.destroy();
+  });
+
+  it("starts an edit session for a bare draft target and only links with --link-draft", async () => {
+    const { invoker, app } = mountWithLaunch(
+      { kind: "draft", draft: "/w/drafts/essay.md", linkDraft: false },
+      (cmd, args) => {
+        switch (cmd) {
+          case IPC_COMMANDS.sessionStart:
+            return { id: "2026-12-10-essay", path: "sessions/2026-12-10-essay" };
+          case IPC_COMMANDS.openFile: {
+            const path = String(args?.["path"] ?? "");
+            return {
+              path,
+              name: path.split("/").pop() ?? path,
+              content: "Essay body.\n",
+              sha256: "sha-body",
+              readOnly: true,
+              kind: "writing",
+            };
+          }
+          default:
+            return undefined;
+        }
+      },
+    );
+
+    await app.bootstrapFromLaunch();
+
+    expect(invoker).toHaveBeenCalledWith(IPC_COMMANDS.sessionStart, {
+      project: "/w/voice",
+      draft: "/w/drafts/essay.md",
+      origin: "ai-first",
+    });
+    const tab = app.getActiveTab();
+    expect(tab?.sessionId).toBe("2026-12-10-essay");
+    expect(tab?.mirrorPath).toBeNull();
+
+    app.destroy();
+  });
+
+  it("surfaces launch failures instead of silently staying on the default tabs", async () => {
+    const { root, app } = mountWithLaunch(
+      { kind: "session", sessionId: "2026-12-09-missing", linkDraft: null, json: false },
+      (cmd) => {
+        if (cmd === IPC_COMMANDS.sessionsList) {
+          throw new Error("Session list failed");
+        }
+        return undefined;
+      },
+    );
+
+    await app.bootstrapFromLaunch();
+
+    expect(root.querySelector('[data-testid="status-message"]')?.textContent).toBe(
+      "Session list failed",
+    );
+
+    app.destroy();
+  });
+});

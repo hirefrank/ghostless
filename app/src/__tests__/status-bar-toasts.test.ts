@@ -57,6 +57,7 @@ describe("Status bar, toast notifications, and Studio voice workflows", () => {
         sessionId: "2026-12-09-notes",
         sessionFinished: false,
         mirrorPath: null,
+        mirrorExpectedSha256: null,
         sessionLocalOnly: true,
         lastSaveError: null,
         externalConflict: null,
