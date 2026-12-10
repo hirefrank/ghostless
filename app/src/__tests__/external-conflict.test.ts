@@ -175,6 +175,22 @@ describe("Autosave, watcher, recovery, and External Conflict UI SDK Dialog wirin
       "Could not close",
     );
 
+    // The blocked close must offer an escape hatch: the toast action closes the
+    // window after Rust has written quit-recovery copies.
+    await vi.waitFor(() => {
+      expect(
+        root.querySelector<HTMLButtonElement>(
+          '[data-testid="toast-region"] ui-toast-action button',
+        )?.textContent,
+      ).toBe("Quit anyway");
+    });
+    root
+      .querySelector<HTMLButtonElement>('[data-testid="toast-region"] ui-toast-action button')
+      ?.click();
+    await vi.waitFor(() => {
+      expect(invoker).toHaveBeenCalledWith(IPC_COMMANDS.closeWindow);
+    });
+
     app.destroy();
     expect(invoker).toHaveBeenCalledWith("stop_watching");
   });

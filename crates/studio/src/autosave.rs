@@ -541,20 +541,25 @@ impl AutosaveManager {
     }
 
     /// Execute any autosave or recovery writes whose deadlines have elapsed at `now_ms`.
+    ///
+    /// Both deadlines are polled independently so every deadline that
+    /// [`Self::next_deadline_ms`] reports is always consumed: an `else if` here
+    /// would leave a stale recovery deadline armed forever and spin the timer loop.
     pub fn poll_due(&mut self, now_ms: u64) -> Vec<StudioEvent> {
         let autosave_files = self.autosave_workspace_files;
         for doc in self.documents.values_mut() {
             if !doc.can_save() || !doc.is_dirty() {
                 continue;
             }
-            if (doc.is_session() || autosave_files) && !doc.blocks_file_save() {
-                if let Some(due) = doc.autosave_due_ms
-                    && now_ms >= due
-                {
-                    doc.pending_save = true;
-                    doc.autosave_due_ms = None;
-                }
-            } else if let Some(due) = doc.recovery_due_ms
+            if (doc.is_session() || autosave_files)
+                && !doc.blocks_file_save()
+                && let Some(due) = doc.autosave_due_ms
+                && now_ms >= due
+            {
+                doc.pending_save = true;
+                doc.autosave_due_ms = None;
+            }
+            if let Some(due) = doc.recovery_due_ms
                 && now_ms >= due
             {
                 doc.pending_recovery = true;

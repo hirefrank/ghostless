@@ -551,3 +551,62 @@ fn studio_service_live_watcher_emits_external_conflict_and_resolves_end_to_end()
 
     service.stop_watching();
 }
+
+#[test]
+fn watcher_cleared_conflict_consumes_the_stale_recovery_deadline() {
+    let tmp = TempDir::new().unwrap();
+    let (workspace, recovery, locks) = setup_dirs(&tmp);
+    let draft = workspace.join("essay.md");
+    fs::write(&draft, "Baseline.\n").unwrap();
+
+    let mut mgr = AutosaveManager::new(recovery, locks);
+    let doc_id = register_workspace_file(&mut mgr, &workspace, &draft, "Baseline.\n");
+    let watch_gen = mgr.next_watch_generation();
+
+    // A dirty edit arms the 1.5 s file autosave.
+    mgr.document_changed(&doc_id, "Local edit.\n".into(), None, 1_000)
+        .unwrap();
+    assert_eq!(mgr.next_deadline_ms(), Some(2_500));
+
+    // An external write marks the document conflicted and cancels the file save.
+    fs::write(&draft, "Disk edit.\n").unwrap();
+    let conflict_events = mgr.apply_watch_batch(WatchBatch {
+        generation: watch_gen,
+        modified_files: BTreeSet::from([draft.clone()]),
+        ..Default::default()
+    });
+    assert!(matches!(
+        conflict_events.as_slice(),
+        [StudioEvent::ExternalConflict { .. }]
+    ));
+
+    // Editing a conflict-blocked document arms a recovery copy instead.
+    let acked = mgr
+        .document_changed(&doc_id, "Local edit 2.\n".into(), None, 2_000)
+        .unwrap();
+    assert_eq!(acked.recovery_delay_ms, Some(FILE_AUTOSAVE_DELAY_MS));
+    assert_eq!(mgr.next_deadline_ms(), Some(3_500));
+
+    // Restoring the expected disk content clears the conflict through the watcher,
+    // which leaves the dirty document unblocked with only the recovery deadline armed.
+    fs::write(&draft, "Baseline.\n").unwrap();
+    let cleared_events = mgr.apply_watch_batch(WatchBatch {
+        generation: watch_gen,
+        modified_files: BTreeSet::from([draft.clone()]),
+        ..Default::default()
+    });
+    assert!(matches!(
+        cleared_events.as_slice(),
+        [StudioEvent::ConflictCleared { .. }]
+    ));
+
+    // Polling the elapsed deadline must consume it (otherwise the autosave timer
+    // loop re-polls the same deadline forever) and still write the recovery copy.
+    let poll_events = mgr.poll_due(4_000);
+    assert!(matches!(
+        poll_events.as_slice(),
+        [StudioEvent::RecoveryWritten { .. }]
+    ));
+    assert_eq!(mgr.next_deadline_ms(), None);
+    assert!(mgr.check_recovery(&draft, false).unwrap().is_some());
+}

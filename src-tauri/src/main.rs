@@ -8,6 +8,10 @@
 //! All testable IPC command, autosave, recovery, and watcher logic lives in the
 //! headless `ghostless-studio` crate; this module stays a thin Tauri command
 //! registration and window-lifecycle shell.
+//!
+//! Handlers that touch the disk or do CPU work are registered with
+//! `#[tauri::command(async)]` so Tauri runs them on its async runtime instead of
+//! the webview's main thread; cheap in-memory handlers stay synchronous.
 
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -56,12 +60,12 @@ fn ping() -> PingResponse {
     ghostless_studio::ping()
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn resolve_project(path: Option<String>) -> Result<ResolveProjectResponse, StudioError> {
     ghostless_studio::resolve_project(path.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn scan_workspace(
     root: String,
     voice_project: Option<String>,
@@ -74,7 +78,7 @@ fn scan_workspace(
     )
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn open_file(
     path: String,
     workspace_root: Option<String>,
@@ -107,12 +111,12 @@ fn save_file(
     Ok(response)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn sessions_list(project: String) -> Result<Vec<SessionListItem>, StudioError> {
     ghostless_studio::sessions_list(Path::new(&project))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn judge_text(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -122,7 +126,7 @@ fn judge_text(
     service.judge_text(Path::new(&project), &text, section.as_deref())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn build(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -130,7 +134,7 @@ fn build(
     service.build_voice(Path::new(&project))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rules_list(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -138,7 +142,7 @@ fn rules_list(
     service.rules_list(Path::new(&project))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn rules_decide(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -156,7 +160,7 @@ fn rules_decide(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn checks_list(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -164,7 +168,7 @@ fn checks_list(
     service.checks_list(Path::new(&project))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn checks_decide(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -184,7 +188,7 @@ fn checks_decide(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn session_start(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -202,7 +206,7 @@ fn session_start(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn session_snapshot(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -218,7 +222,7 @@ fn session_snapshot(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 #[allow(clippy::too_many_arguments)]
 fn session_finish(
     service: tauri::State<'_, StudioService>,
@@ -241,7 +245,7 @@ fn session_finish(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn promote(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -255,7 +259,7 @@ fn promote(
     })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn save_note(
     service: tauri::State<'_, StudioService>,
     project: String,
@@ -302,7 +306,7 @@ fn set_autosave_enabled(service: tauri::State<'_, StudioService>, enabled: bool)
     service.set_autosave_enabled(enabled)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn check_recovery(
     service: tauri::State<'_, StudioService>,
     path: String,
@@ -311,7 +315,7 @@ fn check_recovery(
     service.check_recovery(Path::new(&path), is_session.unwrap_or(false))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn clear_recovery(
     service: tauri::State<'_, StudioService>,
     path: String,
@@ -337,7 +341,7 @@ fn stop_watching(service: tauri::State<'_, StudioService>) {
     service.stop_watching();
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn resolve_external_conflict(
     service: tauri::State<'_, StudioService>,
     doc_id: String,
@@ -346,7 +350,7 @@ fn resolve_external_conflict(
     service.resolve_external_conflict(&doc_id, resolution)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn search_workspace(
     service: tauri::State<'_, StudioService>,
     request: FolderSearchRequest,
@@ -392,6 +396,19 @@ fn record_workspace(
     path: String,
 ) -> Result<EditorStateStore, StudioError> {
     service.record_workspace(Path::new(&path))
+}
+
+/// Close the window after a blocked close (unresolved conflict or persistent
+/// save error) when the user explicitly chooses to quit anyway.
+///
+/// The `CloseRequested` flush has already written quit-recovery copies for
+/// every still-dirty document; this re-flushes (so edits made since the toast
+/// are also recoverable) and then destroys the window without running the
+/// close guard again, so a blocked close can never trap the user.
+#[tauri::command]
+fn close_window(service: tauri::State<'_, StudioService>, window: tauri::Window) {
+    let _ = service.flush_autosave(FlushReason::CloseRequested);
+    let _ = window.destroy();
 }
 
 fn run_gui(launch: LaunchOptions) {
@@ -460,6 +477,7 @@ fn run_gui(launch: LaunchOptions) {
             load_editor_state,
             update_ui_prefs,
             record_workspace,
+            close_window,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");

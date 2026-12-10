@@ -41,6 +41,7 @@ export const IPC_COMMANDS = {
   loadEditorState: "load_editor_state",
   updateUiPrefs: "update_ui_prefs",
   recordWorkspace: "record_workspace",
+  closeWindow: "close_window",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -710,6 +711,7 @@ export interface IpcClient {
   loadEditorState(): Promise<EditorStateStore>;
   updateUiPrefs(patch: UiPrefsPatch): Promise<EditorStateStore>;
   recordWorkspace(params: { readonly path: string }): Promise<EditorStateStore>;
+  closeWindow(): Promise<void>;
   onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
   onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
@@ -924,6 +926,9 @@ export function createIpcClient(
       return invoker(IPC_COMMANDS.recordWorkspace, {
         path: params.path,
       }) as Promise<EditorStateStore>;
+    },
+    closeWindow() {
+      return invoker(IPC_COMMANDS.closeWindow) as Promise<void>;
     },
     onStudioEvent(handler) {
       return subscribe(STUDIO_EVENTS.event, (payload) => {

@@ -3199,7 +3199,14 @@ export function mountApp(
         toasts.notify({
           id: "close-blocked",
           title: msg,
+          description: "Unsaved work was written to recovery. Quit anyway to close now.",
           variant: "warning",
+          action: {
+            label: "Quit anyway",
+            onAction: () => {
+              void client.closeWindow().catch(() => {});
+            },
+          },
         });
       }
     })

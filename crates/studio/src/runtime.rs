@@ -39,6 +39,9 @@ use crate::voice::{
 };
 use crate::watcher::{WATCH_DEBOUNCE, WorkspaceWatcher};
 
+/// Backoff applied when an elapsed autosave deadline was not serviced by a poll.
+const MIN_DEADLINE_RETRY: Duration = Duration::from_millis(10);
+
 /// Callback receiving emitted [`StudioEvent`] payloads.
 pub type EventSink = Arc<dyn Fn(StudioEvent) + Send + Sync>;
 
@@ -152,6 +155,21 @@ impl StudioService {
                     }
                     let now_after = guard.now_ms();
                     let events = guard.manager.poll_due(now_after);
+                    // A deadline `poll_due` cannot service would be recomputed
+                    // unchanged and spin this loop at full CPU; back off instead.
+                    if guard
+                        .manager
+                        .next_deadline_ms()
+                        .is_some_and(|next| next <= now_after)
+                    {
+                        let (next_guard, _) = cvar
+                            .wait_timeout(guard, MIN_DEADLINE_RETRY)
+                            .unwrap_or_else(std::sync::PoisonError::into_inner);
+                        guard = next_guard;
+                        if guard.stopped {
+                            return;
+                        }
+                    }
                     (events, Arc::clone(&guard.sink))
                 } else {
                     let _guard = cvar
@@ -346,16 +364,19 @@ impl StudioService {
         voice: Option<PathBuf>,
         debounce: Duration,
     ) -> Result<u64, StudioError> {
-        // Drop any previous watcher before spawning a new one.
-        let generation = {
+        // Take any previous watcher out of the lock: dropping it joins the
+        // watcher thread, whose batch callback needs this same mutex.
+        let (previous, generation) = {
             let mut guard = self
                 .inner
                 .0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
-            guard.watcher = None;
-            guard.manager.next_watch_generation()
+            let previous = guard.watcher.take();
+            let generation = guard.manager.next_watch_generation();
+            (previous, generation)
         };
+        drop(previous);
 
         if workspace.is_none() && voice.is_none() {
             return Ok(generation);
@@ -529,28 +550,35 @@ impl StudioService {
 
     /// Stop any active file watcher.
     pub fn stop_watching(&self) {
-        let mut guard = self
-            .inner
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        guard.watcher = None;
-        guard.manager.next_watch_generation();
+        // Join the watcher thread with the state lock released (see `start_watching`).
+        let previous = {
+            let mut guard = self
+                .inner
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let previous = guard.watcher.take();
+            guard.manager.next_watch_generation();
+            previous
+        };
+        drop(previous);
     }
 }
 
 impl Drop for StudioService {
     fn drop(&mut self) {
-        {
+        let watcher = {
             let mut guard = self
                 .inner
                 .0
                 .lock()
                 .unwrap_or_else(std::sync::PoisonError::into_inner);
             guard.stopped = true;
-            guard.watcher = None;
-        }
+            guard.watcher.take()
+        };
         self.inner.1.notify_all();
+        // Join the watcher thread only after releasing the state lock.
+        drop(watcher);
         if let Some(handle) = self.timer_thread.take() {
             let _ = handle.join();
         }
@@ -562,3 +590,80 @@ const _: () = {
     fn assert_send_sync_static<T: Send + Sync + 'static>() {}
     let _ = assert_send_sync_static::<StudioService>;
 };
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::mpsc;
+    use tempfile::TempDir;
+
+    #[test]
+    fn watcher_restart_and_stop_stay_live_while_batches_are_in_flight() {
+        let tmp = TempDir::new().unwrap();
+        let root = tmp.path().canonicalize().unwrap();
+        let sink: EventSink = Arc::new(|_event| {});
+        let service = Arc::new(StudioService::start_with_dirs(
+            tmp.path().join("recovery"),
+            tmp.path().join("locks"),
+            sink,
+        ));
+
+        // Keep debounced batches arriving so the watcher thread is regularly
+        // waiting on the service mutex inside its batch callback.
+        let writing = Arc::new(AtomicBool::new(true));
+        let writer_root = root.clone();
+        let writer_writing = Arc::clone(&writing);
+        let writer = thread::spawn(move || {
+            let mut index = 0u32;
+            while writer_writing.load(Ordering::Relaxed) {
+                let path = writer_root.join(format!("draft-{}.md", index % 4));
+                let _ = std::fs::write(path, "edit\n");
+                index = index.wrapping_add(1);
+                thread::sleep(Duration::from_millis(5));
+            }
+        });
+
+        let (done_tx, done_rx) = mpsc::channel();
+        let runner_service = Arc::clone(&service);
+        let runner_root = root.clone();
+        let runner = thread::spawn(move || {
+            for _ in 0..8 {
+                let _ = runner_service.start_watching_with_debounce(
+                    Some(runner_root.clone()),
+                    None,
+                    Duration::from_millis(5),
+                );
+                thread::sleep(Duration::from_millis(20));
+                runner_service.stop_watching();
+            }
+            let _ = done_tx.send(());
+        });
+
+        // Dropping the watcher while holding the state mutex deadlocked the
+        // join here; fail instead of hanging the test binary forever.
+        done_rx
+            .recv_timeout(Duration::from_secs(20))
+            .expect("start_watching/stop_watching deadlocked with a watcher batch in flight");
+        runner.join().unwrap();
+
+        // App quit joins the watcher too; it must not do so under the lock either.
+        let watcher_root = root.clone();
+        service
+            .start_watching_with_debounce(Some(watcher_root), None, Duration::from_millis(5))
+            .unwrap();
+        thread::sleep(Duration::from_millis(20));
+        let (drop_tx, drop_rx) = mpsc::channel();
+        let dropper = thread::spawn(move || {
+            drop(service);
+            let _ = drop_tx.send(());
+        });
+        drop_rx
+            .recv_timeout(Duration::from_secs(10))
+            .expect("dropping StudioService deadlocked with a watcher batch in flight");
+        dropper.join().unwrap();
+
+        writing.store(false, Ordering::Relaxed);
+        writer.join().unwrap();
+    }
+}
