@@ -14,6 +14,7 @@ import {
   keymap,
   placeholder as cmPlaceholder,
 } from "@codemirror/view";
+import { readStyleNonce } from "../csp-nonce.ts";
 import {
   closeGhostlessFind,
   ghostlessSearchExtension,
@@ -102,6 +103,9 @@ export function createMarkdownEditor(
     });
 
   const extensions = [
+    // style-mod mounts its stylesheet from JS; without the Tauri nonce the
+    // packaged app's `style-src 'self'` CSP drops every CodeMirror rule.
+    EditorView.cspNonce.of(readStyleNonce()),
     history(),
     drawSelection(),
     highlightActiveLine(),

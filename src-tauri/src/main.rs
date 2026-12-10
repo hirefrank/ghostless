@@ -411,6 +411,16 @@ fn close_window(service: tauri::State<'_, StudioService>, window: tauri::Window)
     let _ = window.destroy();
 }
 
+/// Open a preview link in the system browser or mail client.
+///
+/// Rendered previews keep live `https:`/`mailto:` anchors, and the WebView has
+/// no navigation guard, so the frontend routes every link click here instead of
+/// letting it navigate the window away from the app.
+#[tauri::command]
+fn open_external(url: String) -> Result<(), StudioError> {
+    ghostless_studio::open_external_url(&url)
+}
+
 fn run_gui(launch: LaunchOptions) {
     apply_linux_dmabuf_guard();
 
@@ -478,6 +488,7 @@ fn run_gui(launch: LaunchOptions) {
             update_ui_prefs,
             record_workspace,
             close_window,
+            open_external,
         ])
         .run(tauri::generate_context!())
         .expect("error while running Ghostless desktop application");

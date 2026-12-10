@@ -2,6 +2,7 @@ import { markdown } from "@codemirror/lang-markdown";
 import { MergeView, unifiedMergeView } from "@codemirror/merge";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { readStyleNonce } from "../csp-nonce.ts";
 import type { DiffHunksResult } from "../ipc.ts";
 import {
   createUiButton,
@@ -48,6 +49,8 @@ function readOnlyMergeExtensions(ariaLabel: string) {
     EditorState.readOnly.of(true),
     EditorView.editable.of(false),
     EditorView.lineWrapping,
+    // @codemirror/merge adds style-mod rules to every diff view.
+    EditorView.cspNonce.of(readStyleNonce()),
     markdown(),
     markdownDecorationsExtension(),
     EditorView.contentAttributes.of({

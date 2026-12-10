@@ -495,6 +495,11 @@ export function mountApp(
   options: MountAppOptions = {},
 ): MountedApp {
   const client = options.ipc ?? createIpcClient();
+  // Preview links open in the system browser instead of navigating the WebView
+  // away from the app; a failed open leaves the click inert.
+  const openExternalLink = (url: string): void => {
+    void client.openExternal({ url }).catch(() => {});
+  };
   const initialInputs = options.initialTabs ?? DEFAULT_TABS;
   if (initialInputs.length === 0) {
     throw new Error("mountApp requires at least one initial tab");
@@ -1543,6 +1548,7 @@ export function mountApp(
     parent: previewPane,
     source: firstTab.content,
     ariaLabel: `${firstTab.title} Markdown preview`,
+    onOpenExternal: openExternalLink,
   });
   previewHandle = preview;
 
@@ -1991,6 +1997,7 @@ export function mountApp(
     onClose: () => {
       void toggleReferenceSplit(false);
     },
+    onOpenExternal: openExternalLink,
   });
   referenceHandle = referencePane;
 

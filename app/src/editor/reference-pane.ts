@@ -1,6 +1,7 @@
 import { markdown } from "@codemirror/lang-markdown";
 import { EditorState } from "@codemirror/state";
 import { EditorView } from "@codemirror/view";
+import { readStyleNonce } from "../csp-nonce.ts";
 import { normalizePathKey } from "../tabs-state.ts";
 import { markdownDecorationsExtension } from "./markdown-decor.ts";
 import {
@@ -52,6 +53,7 @@ export interface ReferencePaneOptions {
   readonly onToggleMode: (mode: ReferenceRenderMode) => void;
   readonly onEditInTab: (path: string) => void;
   readonly onClose: () => void;
+  readonly onOpenExternal?: (url: string) => void;
 }
 
 export interface ReferencePaneHandle {
@@ -312,6 +314,7 @@ export function createReferencePane(
     parent: previewHost,
     source: "",
     ariaLabel: "Reference Markdown preview",
+    ...(options.onOpenExternal ? { onOpenExternal: options.onOpenExternal } : {}),
   });
 
   const sourceEditor = new EditorView({
@@ -322,6 +325,7 @@ export function createReferencePane(
         EditorState.readOnly.of(true),
         EditorView.editable.of(false),
         EditorView.lineWrapping,
+        EditorView.cspNonce.of(readStyleNonce()),
         markdown(),
         markdownDecorationsExtension(),
         EditorView.contentAttributes.of({

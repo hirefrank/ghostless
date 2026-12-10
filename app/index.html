@@ -3,8 +3,10 @@
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <!-- Allows @ui-sdk/web to adopt constructed stylesheets under strict CSP (no 'unsafe-inline'). -->
-    <meta property="csp-nonce" />
+    <!-- Tauri replaces this token with a per-load nonce and appends 'nonce-…' to
+         style-src, so runtime-injected stylesheets (CodeMirror's style-mod,
+         @ui-sdk/web) survive the strict CSP (no 'unsafe-inline'). -->
+    <meta property="csp-nonce" nonce="__TAURI_STYLE_NONCE__" />
     <title>Ghostless</title>
   </head>
   <body>

@@ -377,6 +377,16 @@ fn tauri_shell_scaffold_invariants() {
     assert!(csp.contains("default-src 'self'"));
     assert!(!csp.contains("unsafe-inline"));
     assert!(!csp.contains("unsafe-eval"));
+    // Tauri only appends 'nonce-…' to style-src when the shipped HTML carries
+    // its style nonce token. CodeMirror's style-mod injects its stylesheet at
+    // runtime, so without the token the packaged app drops every editor style.
+    let index_html =
+        fs::read_to_string(repo_root.join("app/index.html")).expect("read app/index.html");
+    assert!(
+        index_html.contains(r#"property="csp-nonce""#)
+            && index_html.contains("__TAURI_STYLE_NONCE__"),
+        "app/index.html must carry the Tauri style nonce token for runtime stylesheets"
+    );
     let icons = conf["bundle"]["icon"]
         .as_array()
         .expect("bundle.icon array");

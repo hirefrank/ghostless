@@ -23,6 +23,7 @@ export interface MarkdownPreviewOptions {
   readonly source?: string;
   readonly ariaLabel?: string;
   readonly revealRawFrontmatter?: boolean;
+  readonly onOpenExternal?: (url: string) => void;
 }
 
 export interface MarkdownPreviewUpdateOptions {
@@ -466,6 +467,43 @@ function hardenRenderedLinks(container: HTMLElement): void {
 }
 
 /**
+ * Preview links must never navigate the WebView: the window's document is the
+ * app itself, so a top-level navigation replaces the writer's whole session.
+ * Route the click out to the system handler instead, matching the Rune oracle
+ * (`editor/src/ui/preview.rs` `tx.open_url`). Fragments stay in-page.
+ */
+function interceptRenderedLink(
+  event: MouseEvent,
+  container: HTMLElement,
+  openExternal: ((url: string) => void) | undefined,
+): void {
+  if (event.defaultPrevented) {
+    return;
+  }
+  if (event.type === "click" && event.button !== 0) {
+    // Only a primary click; middle clicks arrive as `auxclick`.
+    return;
+  }
+  const target = event.target;
+  if (!(target instanceof Element)) {
+    return;
+  }
+  const anchor = target.closest("a");
+  if (anchor === null || !container.contains(anchor)) {
+    return;
+  }
+  const href = anchor.getAttribute("href");
+  if (href === null || href.startsWith("#")) {
+    // No href, or an in-page fragment: it cannot leave the app.
+    return;
+  }
+  event.preventDefault();
+  if (href.trim() !== "") {
+    openExternal?.(href);
+  }
+}
+
+/**
  * Create a sanitized Markdown Preview pane inside a UI SDK `ScrollArea`,
  * rendering frontmatter metadata pills (or raw frontmatter) above the
  * `markdown-it` + DOMPurify body with source-range attributes.
@@ -496,6 +534,12 @@ export function createMarkdownPreview(
   article.appendChild(bodyHost);
   scrollArea.content.appendChild(article);
   options.parent.appendChild(scrollArea.element);
+
+  const handleRenderedLink = (event: MouseEvent): void => {
+    interceptRenderedLink(event, bodyHost, options.onOpenExternal);
+  };
+  bodyHost.addEventListener("click", handleRenderedLink);
+  bodyHost.addEventListener("auxclick", handleRenderedLink);
 
   let currentSource = "";
 

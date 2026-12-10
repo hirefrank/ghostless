@@ -42,6 +42,7 @@ export const IPC_COMMANDS = {
   updateUiPrefs: "update_ui_prefs",
   recordWorkspace: "record_workspace",
   closeWindow: "close_window",
+  openExternal: "open_external",
   judgeText: "judge_text",
   sessionsList: "sessions_list",
   sessionStart: "session_start",
@@ -712,6 +713,7 @@ export interface IpcClient {
   updateUiPrefs(patch: UiPrefsPatch): Promise<EditorStateStore>;
   recordWorkspace(params: { readonly path: string }): Promise<EditorStateStore>;
   closeWindow(): Promise<void>;
+  openExternal(params: { readonly url: string }): Promise<void>;
   onStudioEvent(handler: (event: StudioEvent) => void): Promise<UnlistenFn>;
   onCloseBlocked(handler: (report: FlushReport) => void): Promise<UnlistenFn>;
   judgeText(params: JudgeTextParams): Promise<JudgeTextResult>;
@@ -929,6 +931,11 @@ export function createIpcClient(
     },
     closeWindow() {
       return invoker(IPC_COMMANDS.closeWindow) as Promise<void>;
+    },
+    openExternal(params) {
+      return invoker(IPC_COMMANDS.openExternal, {
+        url: params.url,
+      }) as Promise<void>;
     },
     onStudioEvent(handler) {
       return subscribe(STUDIO_EVENTS.event, (payload) => {

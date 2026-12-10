@@ -250,4 +250,42 @@ describe("Sanitized Markdown Preview pane (ported from editor/src/ui/preview.rs)
     expect(rawLink?.getAttribute("target")).toBeNull();
     preview.destroy();
   });
+
+  it("opens rendered links externally instead of navigating the WebView", () => {
+    const host = document.createElement("div");
+    document.body.appendChild(host);
+
+    const opened: string[] = [];
+    const preview = createMarkdownPreview({
+      parent: host,
+      source: [
+        "[Docs](https://example.com/docs) and [Mail](mailto:writer@example.com)",
+        "",
+        "[Jump](#heading)",
+      ].join("\n"),
+      onOpenExternal: (url) => opened.push(url),
+    });
+
+    const anchors = Array.from(host.querySelectorAll("a"));
+    const docs = anchors[0]!;
+    const mail = anchors[1]!;
+    const jump = anchors[2]!;
+    const click = (anchor: Element): MouseEvent => {
+      const event = new MouseEvent("click", { bubbles: true, cancelable: true });
+      anchor.dispatchEvent(event);
+      return event;
+    };
+
+    expect(click(docs).defaultPrevented).toBe(true);
+    expect(click(mail).defaultPrevented).toBe(true);
+    expect(opened).toEqual([
+      "https://example.com/docs",
+      "mailto:writer@example.com",
+    ]);
+
+    // In-page fragments cannot leave the app, so they keep their default jump.
+    expect(click(jump).defaultPrevented).toBe(false);
+
+    preview.destroy();
+  });
 });

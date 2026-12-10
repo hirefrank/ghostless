@@ -372,6 +372,11 @@ describe("Typed IPC client", () => {
       path: "/w",
     });
 
+    await client.openExternal({ url: "https://example.com/docs" });
+    expect(invoker).toHaveBeenLastCalledWith("open_external", {
+      url: "https://example.com/docs",
+    });
+
     const received: StudioEvent[] = [];
     const unlisten = await client.onStudioEvent((ev) => received.push(ev));
     expect(subscribe).toHaveBeenCalledWith(STUDIO_EVENTS.event, expect.any(Function));

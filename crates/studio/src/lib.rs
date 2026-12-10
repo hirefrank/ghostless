@@ -10,6 +10,7 @@
 pub mod autosave;
 pub mod commands;
 pub mod error;
+pub mod external;
 pub mod fs_policy;
 pub mod hunks;
 pub mod judge;
@@ -33,6 +34,7 @@ pub use commands::{
     scan_workspace, sessions_list,
 };
 pub use error::StudioError;
+pub use external::{is_external_url, open_external_url};
 pub use fs_policy::{
     FileKind, file_kind, is_contained_in, is_protected_voice_path, is_protected_voice_relative,
     natural_cmp,
