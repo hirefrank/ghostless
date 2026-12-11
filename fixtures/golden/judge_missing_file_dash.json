@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "judge",
+    "-"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "judge_missing_file_dash",
+  "setup": "sample_built",
+  "stderr": "ghostless: draft not found: -\n",
+  "stdin": "I keep the note short.\n",
+  "stdout": "",
+  "written_files": []
+}

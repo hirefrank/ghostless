@@ -1,0 +1,434 @@
+name: release
+
+# Builds the macOS .app/.dmg (Tauri bundler) and the Linux home-folder tarball,
+# then publishes them with the shared latest.json update manifest.
+#
+# Runs only for version tags and manual dispatches: never on pull requests.
+# Apple Developer ID signing/notarization and minisign updater signing are
+# guarded so they skip cleanly when their secrets are absent; in that case the
+# build artifacts and latest.json stay on the workflow run and no GitHub
+# Release is created. See docs/RELEASE.md for the secret names and what each
+# unlocks.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing tag to build and publish (default: v<package.json version>)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  prepare:
+    name: Resolve version and tag
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+      ref: ${{ steps.meta.outputs.ref }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+      - name: Resolve version and tag
+        id: meta
+        shell: bash
+        env:
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag_input="$TAG_INPUT"
+          if [ -n "$tag_input" ]; then
+            case "$tag_input" in
+              v*) tag="$tag_input" ;;
+              *) tag="v$tag_input" ;;
+            esac
+            if ! git rev-parse --verify --quiet "refs/tags/${tag}" >/dev/null; then
+              echo "::error::tag ${tag} does not exist; create the tag before dispatching with a tag input"
+              exit 1
+            fi
+            git checkout --detach "refs/tags/${tag}"
+          elif [ "${GITHUB_REF_TYPE}" = "tag" ]; then
+            tag="${GITHUB_REF_NAME}"
+          else
+            version="$(node -p "require('./package.json').version")"
+            tag="v${version}"
+          fi
+          version="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "v${version}" ]; then
+            echo "::error::tag ${tag} does not match package.json version ${version}"
+            exit 1
+          fi
+          {
+            echo "version=${version}"
+            echo "tag=${tag}"
+            echo "ref=$(git rev-parse HEAD)"
+          } >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS .app and .dmg
+    needs: prepare
+    runs-on: macos-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      HAS_APPLE_SIGNING: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "12.23.0"
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install frontend dependencies
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      - name: Build frontend
+        working-directory: app
+        run: pnpm run build
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-macos
+      - name: Require a real updater public key before signing
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const config = require('./src-tauri/tauri.conf.json');
+          const pubkey = config?.plugins?.updater?.pubkey ?? '';
+          if (!pubkey || pubkey.startsWith('PLACEHOLDER')) {
+            console.error(
+              '::error::TAURI_SIGNING_PRIVATE_KEY is set, but ' +
+                'src-tauri/tauri.conf.json plugins.updater.pubkey is still a ' +
+                'placeholder. Paste the matching public key before signing.'
+            );
+            process.exit(1);
+          }
+          NODE
+      - name: Build macOS app and dmg
+        working-directory: src-tauri
+        shell: bash
+        env:
+          APPLE_CERTIFICATE_SECRET: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD_SECRET: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_SIGNING_IDENTITY_SECRET: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_ID_SECRET: ${{ secrets.APPLE_ID }}
+          APPLE_PASSWORD_SECRET: ${{ secrets.APPLE_PASSWORD }}
+          APPLE_TEAM_ID_SECRET: ${{ secrets.APPLE_TEAM_ID }}
+          TAURI_SIGNING_PRIVATE_KEY_SECRET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD_SECRET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          # `tauri build` accepts a comma-separated bundle list.
+          # shellcheck disable=SC2054
+          args=(build --bundles app,dmg --ci)
+
+          if [ "$HAS_UPDATER_KEY" = "true" ]; then
+            export TAURI_SIGNING_PRIVATE_KEY="$TAURI_SIGNING_PRIVATE_KEY_SECRET"
+            export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$TAURI_SIGNING_PRIVATE_KEY_PASSWORD_SECRET"
+          else
+            # The bundler refuses to build updater artifacts without a private
+            # key, so an unsigned run turns them off rather than failing.
+            args+=(--config '{"bundle":{"createUpdaterArtifacts":false}}')
+            echo "::notice::TAURI_SIGNING_PRIVATE_KEY absent; skipping updater artifact signing."
+          fi
+
+          if [ "$HAS_APPLE_SIGNING" = "true" ]; then
+            # Tauri imports the certificate into a temporary keychain, signs
+            # with the Developer ID identity, and notarizes with notarytool.
+            export APPLE_CERTIFICATE="$APPLE_CERTIFICATE_SECRET"
+            export APPLE_CERTIFICATE_PASSWORD="$APPLE_CERTIFICATE_PASSWORD_SECRET"
+            export APPLE_SIGNING_IDENTITY="$APPLE_SIGNING_IDENTITY_SECRET"
+            export APPLE_ID="$APPLE_ID_SECRET"
+            export APPLE_PASSWORD="$APPLE_PASSWORD_SECRET"
+            export APPLE_TEAM_ID="$APPLE_TEAM_ID_SECRET"
+          else
+            echo "::notice::Apple Developer ID secrets absent; building an unsigned, unnotarized .app/.dmg."
+          fi
+
+          ../app/node_modules/.bin/tauri "${args[@]}"
+      - name: Verify Developer ID signature and notarization
+        if: env.HAS_APPLE_SIGNING == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          app=""
+          for candidate in target/release/bundle/macos/*.app; do
+            if [ -e "$candidate" ]; then
+              app="$candidate"
+              break
+            fi
+          done
+          test -n "$app"
+          codesign --verify --deep --strict --verbose=2 "$app"
+          codesign -dv --verbose=4 "$app" 2> "$RUNNER_TEMP/codesign.txt"
+          grep -q "Authority=Developer ID Application" "$RUNNER_TEMP/codesign.txt"
+          xcrun stapler validate "$app"
+          dmg=""
+          for candidate in target/release/bundle/dmg/*.dmg; do
+            if [ -e "$candidate" ]; then
+              dmg="$candidate"
+              break
+            fi
+          done
+          test -n "$dmg"
+          hdiutil verify "$dmg"
+      - name: Collect macOS artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          bundle="target/release/bundle"
+          case "$(uname -m)" in
+            arm64) asset_arch="aarch64" ;;
+            x86_64) asset_arch="x64" ;;
+            *)
+              echo "::error::unsupported macOS runner architecture: $(uname -m)"
+              exit 1
+              ;;
+          esac
+          mkdir -p dist
+          dmg=""
+          for candidate in "$bundle"/dmg/*.dmg; do
+            if [ -e "$candidate" ]; then
+              dmg="$candidate"
+              break
+            fi
+          done
+          test -n "$dmg"
+          cp "$dmg" "dist/Ghostless_${VERSION}_${asset_arch}.dmg"
+
+          app_tar=""
+          for candidate in "$bundle"/macos/*.app.tar.gz; do
+            if [ -e "$candidate" ]; then
+              app_tar="$candidate"
+              break
+            fi
+          done
+          if [ -n "$app_tar" ]; then
+            test -f "$app_tar.sig"
+            cp "$app_tar" "dist/Ghostless_${VERSION}_${asset_arch}.app.tar.gz"
+            cp "$app_tar.sig" "dist/Ghostless_${VERSION}_${asset_arch}.app.tar.gz.sig"
+          else
+            echo "::notice::No updater archive was produced (updater signing skipped)."
+          fi
+          ls -l dist
+      - name: Upload macOS bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: macos-bundle
+          path: dist/*
+          if-no-files-found: error
+
+  linux:
+    name: Linux home-folder tarball
+    needs: prepare
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      HAS_UPDATER_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+      - name: Install Rust toolchain from rust-toolchain.toml
+        run: rustup show active-toolchain
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-linux
+      - name: Build ghostless-cmd
+        run: cargo build --locked --release -p ghostless-cmd
+      - name: Build home-folder tarball
+        run: |
+          ./scripts/build_linux_tarball.sh \
+            --binary target/release/ghostless \
+            --version "$VERSION" \
+            --target linux-x86_64 \
+            --out-dir dist
+      - uses: pnpm/action-setup@v4
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          version: "12.23.0"
+      - uses: actions/setup-node@v7
+        if: env.HAS_UPDATER_KEY == 'true'
+        with:
+          node-version: "24"
+          cache: pnpm
+          cache-dependency-path: app/pnpm-lock.yaml
+      - name: Install signer CLI
+        if: env.HAS_UPDATER_KEY == 'true'
+        working-directory: app
+        run: pnpm install --frozen-lockfile
+      - name: Require a real updater public key before signing
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          node - <<'NODE'
+          const config = require('./src-tauri/tauri.conf.json');
+          const pubkey = config?.plugins?.updater?.pubkey ?? '';
+          if (!pubkey || pubkey.startsWith('PLACEHOLDER')) {
+            console.error(
+              '::error::TAURI_SIGNING_PRIVATE_KEY is set, but ' +
+                'src-tauri/tauri.conf.json plugins.updater.pubkey is still a ' +
+                'placeholder. Paste the matching public key before signing.'
+            );
+            process.exit(1);
+          }
+          NODE
+      - name: Sign Linux tarball
+        if: env.HAS_UPDATER_KEY == 'true'
+        shell: bash
+        env:
+          TAURI_SIGNING_PRIVATE_KEY_SECRET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD_SECRET: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          export TAURI_SIGNING_PRIVATE_KEY="$TAURI_SIGNING_PRIVATE_KEY_SECRET"
+          export TAURI_SIGNING_PRIVATE_KEY_PASSWORD="$TAURI_SIGNING_PRIVATE_KEY_PASSWORD_SECRET"
+          archive="dist/ghostless-${VERSION}-linux-x86_64.tar.gz"
+          app/node_modules/.bin/tauri signer sign --app-version "$VERSION" "$archive"
+          test -s "$archive.sig"
+      - name: Skip Linux tarball signing without a key
+        if: env.HAS_UPDATER_KEY != 'true'
+        run: |
+          echo "::notice::TAURI_SIGNING_PRIVATE_KEY absent; skipping minisign tarball signing."
+      - name: Smoke-test packaged tarball
+        shell: bash
+        run: |
+          set -euo pipefail
+          work="$(mktemp -d)"
+          tar -xzf "dist/ghostless-${VERSION}-linux-x86_64.tar.gz" -C "$work"
+          reported="$(GHOSTLESS_NO_UPDATE=1 \
+            "$work/ghostless-${VERSION}-linux-x86_64/ghostless" --version)"
+          rm -rf "$work"
+          # The tarball has no package.json, so this is the version embedded from
+          # Cargo.toml at build time -- the same value `ghostless update` compares.
+          test "$reported" = "ghostless ${VERSION}"
+      - name: Upload Linux tarball
+        uses: actions/upload-artifact@v7
+        with:
+          name: linux-bundle
+          path: dist/*
+          if-no-files-found: error
+
+  publish:
+    name: Publish GitHub release
+    needs: [prepare, macos, linux]
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.prepare.outputs.version }}
+      TAG: ${{ needs.prepare.outputs.tag }}
+      HAS_RELEASE_SECRETS: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_CERTIFICATE_PASSWORD != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_ID != '' && secrets.APPLE_PASSWORD != '' && secrets.APPLE_TEAM_ID != '' && secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.prepare.outputs.ref }}
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Download build artifacts
+        uses: actions/download-artifact@v7
+        with:
+          path: release-assets
+          merge-multiple: true
+      - name: Build latest.json
+        shell: bash
+        run: |
+          set -euo pipefail
+          platform_args=()
+          add_platform() {
+            local key="$1" asset="$2"
+            if [ -f "release-assets/${asset}" ]; then
+              platform_args+=(--platform "${key}:${asset}")
+            fi
+          }
+          add_platform "darwin-aarch64" "Ghostless_${VERSION}_aarch64.app.tar.gz"
+          add_platform "darwin-x86_64" "Ghostless_${VERSION}_x64.app.tar.gz"
+          add_platform "linux-x86_64-tarball" "ghostless-${VERSION}-linux-x86_64.tar.gz"
+          add_platform "linux-aarch64-tarball" "ghostless-${VERSION}-linux-aarch64.tar.gz"
+
+          if [ "${#platform_args[@]}" -eq 0 ]; then
+            echo "::error::No release artifacts were found to put in latest.json"
+            exit 1
+          fi
+
+          extra=()
+          if [ "$HAS_RELEASE_SECRETS" != "true" ]; then
+            extra+=(--allow-unsigned)
+          fi
+
+          python3 scripts/build_release_manifest.py \
+            --version "$VERSION" \
+            --tag "$TAG" \
+            --repo "$GITHUB_REPOSITORY" \
+            --artifacts-dir release-assets \
+            "${extra[@]}" \
+            "${platform_args[@]}" \
+            --out release-assets/latest.json
+          cat release-assets/latest.json
+      - name: Upload latest.json
+        uses: actions/upload-artifact@v7
+        with:
+          name: release-manifest
+          path: release-assets/latest.json
+          if-no-files-found: error
+      - name: Publish release assets
+        if: env.HAS_RELEASE_SECRETS == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            notes="$RUNNER_TEMP/release-notes.md"
+            awk -v ver="${TAG#v}" '
+              $0 ~ ("^## v" ver "( |$)") { inside = 1; next }
+              inside && /^## / { exit }
+              inside { print }
+            ' CHANGELOG.md > "$notes"
+            if [ -s "$notes" ]; then
+              gh release create "$TAG" --verify-tag --title "$TAG" \
+                --notes-file "$notes" --latest || true
+            else
+              gh release create "$TAG" --verify-tag --title "$TAG" \
+                --generate-notes --latest || true
+            fi
+          fi
+          gh release upload "$TAG" release-assets/* --clobber
+          gh release view "$TAG"
+      - name: Skip publishing without signing secrets
+        if: env.HAS_RELEASE_SECRETS != 'true'
+        run: |
+          echo "::notice::Signing secrets are absent, so the signed .app/.dmg, tarball, and latest.json stay on this workflow run. Nothing was published. See docs/RELEASE.md for the required secret names."

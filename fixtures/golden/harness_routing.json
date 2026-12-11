@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "routing"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_routing",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "## ghostless\n\nLocal voice project. The corpus, transcripts, and gold edits stay on this machine unless you push the voice-data repository to a remote you chose.\n\n| User intent | Skill |\n| --- | --- |\n| Draft something that sounds like me | `ghostless-draft` |\n| Tighten or cut a draft I wrote | `ghostless-edit` |\n| I finished a piece; learn from my edits | `ghostless-learn` |\n\n- Read `voice-guide.md` in the project (`ghostless locate`). Run `ghostless build` if it is missing.\n- Substantive rules live in `STYLE.md` (what a piece must prove) and `AUDIENCE.md` (who reads it); both are folded into `voice-guide.md` by `ghostless build`. Route a confirmed rule with `ghostless save --style/--audience`.\n- After a draft, run `ghostless judge`.\n- Leave a placeholder using the token named in `voice-guide.md` (default `[WRITER: your take]`) where an opinion, quote, statistic, or anecdote is needed. Do not invent those.\n- For resumable edit sessions, start with `ghostless start draft.md` and finalize with `ghostless finish` (or run `ghostless learn` when both drafts exist), then `ghostless build`. `ghostless edit draft.md` opens the desktop editor when it is built.\n- Review recurring edit hypotheses with `ghostless rules` and yes/no edit judgments with `ghostless checks`; confirm only what the writer decides.\n",
+  "written_files": []
+}

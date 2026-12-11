@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_protocol_errors",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": "[]\n{\"id\":\"a\",\"method\":\"bogus\"}\n{\"id\":2,\"method\":\"ping\",\"params\":\"bad\"}\n",
+  "stdout": "{\"id\":null,\"ok\":false,\"error\":\"Request must be a JSON object.\"}\n{\"id\":\"a\",\"ok\":false,\"error\":\"Unknown method 'bogus'.\"}\n{\"id\":2,\"ok\":false,\"error\":\"Parameter 'params' must be an object.\"}\n",
+  "written_files": []
+}

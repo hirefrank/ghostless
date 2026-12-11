@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "locate_no_project",
+  "setup": "empty",
+  "stderr": "ghostless: No ghostless project found. Run `ghostless init` in the folder where your writing lives.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

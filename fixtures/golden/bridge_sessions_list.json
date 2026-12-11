@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_sessions_list",
+  "setup": "sample_with_session",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"sessions_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":[{\"id\":\"<TODAY>-notes\",\"createdAt\":\"<TIMESTAMP>\",\"sourceDraftName\":\"ai-ish.md\",\"status\":\"editing\",\"path\":\"sessions/<TODAY>-notes\",\"section\":\"notes\",\"origin\":\"ai-first\"}]}\n",
+  "written_files": []
+}

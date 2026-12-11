@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_resolve_project",
+  "setup": "sample_from_empty",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"resolve_project\",\"params\":{\"path\":\"{PROJECT}\"}}\n{\"id\":2,\"method\":\"resolve_project\",\"params\":{\"path\":\"{EMPTY}\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"project\":\"<TMP>/project\",\"source\":\"--project\"}}\n{\"id\":2,\"ok\":true,\"result\":{\"project\":null,\"source\":null}}\n",
+  "written_files": []
+}

@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "migrate",
+    "--project",
+    "{TMP}/v01-edited",
+    "--no-git"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {
+    "v01-edited/.gitignore": "# ghostless: local corpus (do not commit)\ncorpus/\n",
+    "v01-edited/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n"
+  },
+  "name": "migrate_edited_legacy_error",
+  "setup": "empty",
+  "stderr": "ghostless: <TMP>/v01-edited/.gitignore has the v0.1 ghostless ignore block, but it was edited. Remove the lines under '# ghostless: local corpus (do not commit)' by hand (they ignore corpus/, transcripts/, and gold/), then run `ghostless migrate` again.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

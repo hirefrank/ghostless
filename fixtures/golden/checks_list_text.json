@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "checks"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "checks_list_text",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Edit checks (yes/no judgments the mechanical score cannot see)\n\nConfirmed (active)\n  none yet\n\nPending (saved from an edit, not active)\n  none\n\nRejected (not brought back by a later edit)\n  none\n\nDecide one with: ghostless checks confirm|reject <id> [--section NAME]\n",
+  "written_files": []
+}

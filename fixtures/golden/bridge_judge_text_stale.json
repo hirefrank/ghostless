@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_judge_text_stale",
+  "setup": "sample_stale",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"ok\":false,\"score\":63,\"failUnder\":70,\"reviewRequired\":false,\"assessment\":\"mechanical-only\",\"section\":\"all\",\"checks\":[{\"metric\":\"medianSentenceLength\",\"label\":\"median sentence length\",\"target\":7,\"actual\":5,\"low\":3.0,\"high\":11.0,\"status\":\"ok\",\"penalty\":0},{\"metric\":\"contractionsPer1k\",\"label\":\"contractions per 1k\",\"target\":37.8151,\"actual\":0,\"low\":18.9076,\"high\":56.7227,\"status\":\"low\",\"penalty\":12},{\"metric\":\"iPer1k\",\"label\":\"first-person I per 1k\",\"target\":96.6387,\"actual\":200,\"low\":48.3194,\"high\":144.9581,\"status\":\"high\",\"penalty\":7},{\"metric\":\"questionsPer1k\",\"label\":\"questions per 1k\",\"target\":4.6296,\"actual\":0,\"low\":1.6296,\"high\":7.6296,\"status\":\"low\",\"penalty\":12},{\"metric\":\"openerShare\",\"label\":\"And/But/So opener share\",\"target\":0.4,\"actual\":0,\"low\":0.2,\"high\":0.6,\"status\":\"low\",\"penalty\":6},{\"metric\":\"medianParagraphLength\",\"label\":\"median paragraph length\",\"target\":21,\"actual\":5,\"low\":1.0,\"high\":41.0,\"status\":\"ok\",\"penalty\":0},{\"metric\":\"emDashesPer1k\",\"label\":\"em dashes per 1k\",\"target\":0,\"actual\":0,\"low\":0.0,\"high\":0.0,\"status\":\"ok\",\"penalty\":0}],\"banned\":[],\"confirmedRules\":[],\"structure\":[],\"placeholders\":[],\"draft\":{\"rhythmWords\":5.0,\"rhythmSentences\":1.0,\"dictionWords\":5.0,\"formatParagraphs\":1.0,\"medianSentenceLength\":5,\"sentenceLengthDistribution\":{\"short\":1.0,\"medium\":0.0,\"long\":0.0},\"contractionsPer1k\":0.0,\"iPer1k\":200.0,\"emDashesPer1k\":0.0,\"questionsPer1k\":0.0,\"medianParagraphLength\":5,\"openerShare\":0.0,\"openers\":{\"and\":0.0,\"but\":0.0,\"so\":0.0}},\"targets\":{\"rhythmWords\":238.0,\"rhythmSentences\":27.5,\"dictionWords\":216.0,\"formatParagraphs\":7.5,\"medianSentenceLength\":7,\"sentenceLengthDistribution\":{\"short\":0.8727,\"medium\":0.1091,\"long\":0.0182},\"contractionsPer1k\":37.8151,\"iPer1k\":96.6387,\"emDashesPer1k\":0.0,\"questionsPer1k\":4.6296,\"medianParagraphLength\":21,\"openerShare\":0.4,\"openers\":{\"and\":0.1455,\"but\":0.1091,\"so\":0.1455}},\"confidence\":{\"level\":\"low\",\"trustworthy\":false,\"pieces\":5,\"words\":167,\"writtenWords\":145,\"sentences\":14,\"minimums\":{\"words\":1500,\"pieces\":3},\"note\":\"Small sample: 167 measured words in 5 piece(s). Below 1500 words or 3 pieces, treat the score as a smoke test, not a verdict.\"},\"lowConfidence\":true,\"stale\":true,\"staleSources\":[\"corpus/gold/notes/desk.md\"],\"availableSections\":[\"archive\",\"notes\"],\"confirmedChecks\":[]}}\n",
+  "written_files": []
+}

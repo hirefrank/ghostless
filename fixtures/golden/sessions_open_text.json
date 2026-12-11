@@ -1,0 +1,23 @@
+{
+  "argv": [
+    "sessions",
+    "--open",
+    "{TODAY}-notes"
+  ],
+  "env": {
+    "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "sessions_open_text",
+  "setup": "sample_with_session_and_editor_stub",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Opening <TODAY>-notes\n",
+  "written_files": [
+    {
+      "content": "--project\n<TMP>/project\n--session\n<TODAY>-notes\n",
+      "path": "editor-argv.txt"
+    }
+  ]
+}

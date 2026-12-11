@@ -1,0 +1,36 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/eval-neg",
+    "--holdout",
+    "2",
+    "--seed",
+    "-7"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "eval-neg/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+    "eval-neg/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-neg/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+    "eval-neg/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-neg/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+    "eval-neg/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-neg/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-neg/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+    "eval-neg/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-neg/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n"
+  },
+  "name": "eval_edits_holdout_neg_seed_text",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Held-out evaluation: 2 of 4 edit pairs held out (seed -7)\ntrain: 4 pieces, 45 words, 7 sentences, low confidence\nheld out: 2 judged, mean score 56, mean edit rate 0.46\ncorrelation: pearson n/a, spearman n/a (n=2)\nOnly 2 held-out pair(s) produced a score; too few to measure a correlation.\nconfirmed checks: none\n  No confirmed checks yet. A saved check stays inactive until you confirm it.\nacceptance (edit rate <= 0.15): 1 accepted (mean score 94), 1 revised (mean score 18), gap 76\n\nitems:\n  2026-01-01-notes  score 94  edit rate 0  accepted\n  2026-01-03-notes  score 18  edit rate 0.91  revised\n\nnote: The train sample is small, so treat the correlation as a direction, not a verdict.\nnote: Only 2 held-out pair(s) produced a score. Three or more are needed to say anything about correlation.\n",
+  "written_files": []
+}

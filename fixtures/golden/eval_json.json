@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "eval",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "eval_json",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"ok\": true,\n  \"mode\": \"prose\",\n  \"seed\": 0,\n  \"totalCount\": 2,\n  \"holdoutCount\": 1,\n  \"train\": {\n    \"pieces\": 4,\n    \"words\": 146,\n    \"writtenWords\": 124,\n    \"sentences\": 11,\n    \"confidence\": \"low\"\n  },\n  \"holdout\": {\n    \"pieces\": 1,\n    \"judged\": 1,\n    \"meanScore\": 76.0,\n    \"minScore\": 76.0,\n    \"maxScore\": 76.0,\n    \"meanEditRate\": null,\n    \"passRate\": 1.0\n  },\n  \"correlation\": {\n    \"pearson\": null,\n    \"spearman\": null,\n    \"n\": 0\n  },\n  \"acceptance\": null,\n  \"direction\": \"unknown\",\n  \"verdict\": \"No edit pairs yet, so acceptance cannot be measured. The held-out score only shows whether the targets travel.\",\n  \"items\": [\n    {\n      \"kind\": \"piece\",\n      \"path\": \"corpus/gold/notes/walk.md\",\n      \"section\": \"notes\",\n      \"words\": 21,\n      \"score\": 76,\n      \"ok\": true\n    }\n  ],\n  \"notes\": [\n    \"No edit pairs captured yet. This only checks that the score generalizes to unseen gold; run `ghostless learn` after an editing session to test acceptance.\"\n  ],\n  \"cv\": false,\n  \"holdouts\": null,\n  \"confirmedChecks\": {\n    \"passes\": 0,\n    \"total\": 0,\n    \"label\": null,\n    \"session\": null,\n    \"fresh\": false,\n    \"skillSha256\": null,\n    \"skillFiles\": {},\n    \"guideSha256\": null,\n    \"items\": [],\n    \"note\": \"No edit pairs, so there are no confirmed checks to grade.\"\n  }\n}\n",
+  "written_files": []
+}

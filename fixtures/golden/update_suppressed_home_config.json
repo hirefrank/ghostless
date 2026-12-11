@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {
+    "GHOSTLESS_LAUNCHER": "npm",
+    "GHOSTLESS_NO_UPDATE": ""
+  },
+  "exit_code": 0,
+  "files": {
+    "home/.ghostless/config.json": "{\"updateCheck\": false}\n"
+  },
+  "name": "update_suppressed_home_config",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "<TMP>/project (via cwd)\n",
+  "written_files": []
+}

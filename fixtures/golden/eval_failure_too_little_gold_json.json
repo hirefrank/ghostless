@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/too-small",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 1,
+  "files": {
+    "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n",
+    "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n"
+  },
+  "name": "eval_failure_too_little_gold_json",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"ok\": false,\n  \"mode\": \"prose\",\n  \"cv\": false,\n  \"error\": \"Need at least two gold prose pieces to hold one out. Add writing to corpus/gold or learn an edit pair.\",\n  \"seed\": 0,\n  \"totalCount\": 0,\n  \"holdoutCount\": 0,\n  \"train\": null,\n  \"holdout\": null,\n  \"correlation\": null,\n  \"acceptance\": null,\n  \"direction\": \"unknown\",\n  \"verdict\": \"\",\n  \"items\": [],\n  \"notes\": [],\n  \"holdouts\": null,\n  \"confirmedChecks\": {\n    \"passes\": 0,\n    \"total\": 0,\n    \"label\": null,\n    \"session\": null,\n    \"fresh\": false,\n    \"skillSha256\": null,\n    \"skillFiles\": {},\n    \"guideSha256\": null,\n    \"items\": [],\n    \"note\": \"No edit pairs, so there are no confirmed checks to grade.\"\n  }\n}\n",
+  "written_files": []
+}

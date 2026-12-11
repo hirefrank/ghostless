@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "build",
+    "--project",
+    "{TMP}/bad-json"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {
+    "bad-json/manifest.json": "{not valid json\n"
+  },
+  "name": "error_corrupt_manifest_json",
+  "setup": "empty",
+  "stderr": "ghostless: Not a ghostless project: <TMP>/bad-json\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

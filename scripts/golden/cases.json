@@ -1,0 +1,887 @@
+[
+  {
+    "name": "version",
+    "setup": "empty",
+    "argv": ["--version"]
+  },
+  {
+    "name": "version_short",
+    "setup": "empty",
+    "argv": ["-V"]
+  },
+  {
+    "name": "help",
+    "setup": "empty",
+    "argv": ["--help"]
+  },
+  {
+    "name": "locate_cwd",
+    "setup": "sample",
+    "argv": ["locate"]
+  },
+  {
+    "name": "locate_env",
+    "setup": "sample_from_empty",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_PROJECT": "{PROJECT}"
+    }
+  },
+  {
+    "name": "locate_no_project",
+    "setup": "empty",
+    "argv": ["locate"]
+  },
+  {
+    "name": "use_project",
+    "setup": "sample_from_empty",
+    "argv": ["use", "{PROJECT}"]
+  },
+  {
+    "name": "use_not_a_project",
+    "setup": "empty",
+    "argv": ["use", "{EMPTY}"]
+  },
+  {
+    "name": "which_with_project",
+    "setup": "sample",
+    "argv": ["which"]
+  },
+  {
+    "name": "which_no_project",
+    "setup": "empty",
+    "argv": ["which"]
+  },
+  {
+    "name": "init_no_git",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/new-voice", "--no-git"]
+  },
+  {
+    "name": "build_text",
+    "setup": "sample",
+    "argv": ["build"]
+  },
+  {
+    "name": "build_json",
+    "setup": "sample",
+    "argv": ["build", "--json"]
+  },
+  {
+    "name": "judge_closer_text",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "judge_closer_json",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--json"]
+  },
+  {
+    "name": "judge_ai_ish_text",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/ai-ish.md"]
+  },
+  {
+    "name": "judge_ai_ish_json",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/ai-ish.md", "--json"]
+  },
+  {
+    "name": "judge_section_notes",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "notes", "--json"]
+  },
+  {
+    "name": "judge_edge_crlf_frontmatter_comments_fences",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/edge-md.md", "--json"],
+    "files": {
+      "edge-md.md": "---\r\nsection: notes\r\ntitle: delve\r\n---\r\n\r\n# Heading with delve\r\n\r\n<!-- delve tapestry It's not X, it's Y. -->\r\n\r\nI keep [the note](https://example.test/delve) short. I'm writing with `delve` kept out.\r\n\r\n```python\r\n# It's not a note, it's a framework.\r\ndelve = 'tapestry'\r\n```\r\n\r\n~~~\r\nmore fenced code with leverage\r\n~~~\r\n\r\n![alt delve](img.png)\r\n\r\nAnd I stop before it gets tidy. So I don't over-explain.\r\n"
+    }
+  },
+  {
+    "name": "judge_edge_non_ascii_emdash_contractions",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/edge-unicode.md", "--json"],
+    "files": {
+      "edge-unicode.md": "Café notes stay naïve — and résumé lines don\u2019t stretch. I\u2019m keeping Straße plain -- no fuss.\n\nHe\u2019s late, and Frank\u2019s coffee cools – fast. [WRITER: your take]\n\nAnd I\u2019ll stop there. But I won\u2019t pad it.\n"
+    }
+  },
+  {
+    "name": "judge_missing_file_dash",
+    "setup": "sample_built",
+    "argv": ["judge", "-"],
+    "stdin": "I keep the note short.\n"
+  },
+  {
+    "name": "rules_list_text",
+    "setup": "sample_built",
+    "argv": ["rules"]
+  },
+  {
+    "name": "rules_list_json",
+    "setup": "sample_built",
+    "argv": ["rules", "--json"]
+  },
+  {
+    "name": "checks_list_text",
+    "setup": "sample_built",
+    "argv": ["checks"]
+  },
+  {
+    "name": "checks_list_json",
+    "setup": "sample_built",
+    "argv": ["checks", "--json"]
+  },
+  {
+    "name": "export_default",
+    "setup": "sample_built",
+    "argv": ["export"]
+  },
+  {
+    "name": "sessions_empty_text",
+    "setup": "sample",
+    "argv": ["sessions"]
+  },
+  {
+    "name": "sessions_empty_json",
+    "setup": "sample",
+    "argv": ["sessions", "--json"]
+  },
+  {
+    "name": "start_session_json",
+    "setup": "sample",
+    "argv": ["start", "{PROJECT}/drafts/ai-ish.md", "--section", "notes", "--json"]
+  },
+  {
+    "name": "snapshot_stdin",
+    "setup": "sample_with_session",
+    "argv": ["snapshot", "--session", "{TODAY}-notes"],
+    "stdin": "{\"after\": \"I keep the note short.\\n\", \"notes\": \"Cut the filler.\"}\n"
+  },
+  {
+    "name": "finish_session_json",
+    "setup": "sample_with_session",
+    "argv": ["finish", "{PROJECT}/drafts/closer.md", "--note", "Tightened the draft.", "--json"]
+  },
+  {
+    "name": "learn_pair",
+    "setup": "sample",
+    "argv": [
+      "learn",
+      "--before",
+      "{PROJECT}/drafts/ai-ish.md",
+      "--after",
+      "{PROJECT}/drafts/closer.md",
+      "--section",
+      "notes",
+      "--date",
+      "2026-01-02"
+    ]
+  },
+  {
+    "name": "save_style",
+    "setup": "sample",
+    "argv": ["save", "--style", "Every claim needs a concrete source."]
+  },
+  {
+    "name": "eval_json",
+    "setup": "sample",
+    "argv": ["eval", "--json"]
+  },
+  {
+    "name": "error_unknown_command",
+    "setup": "empty",
+    "argv": ["not-a-command"]
+  },
+  {
+    "name": "error_missing_judge_arg",
+    "setup": "sample",
+    "argv": ["judge"]
+  },
+  {
+    "name": "error_save_missing_flag",
+    "setup": "sample",
+    "argv": ["save"]
+  },
+  {
+    "name": "bridge_ping",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"ping\"}\n"
+  },
+  {
+    "name": "bridge_resolve_project",
+    "setup": "sample_from_empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"resolve_project\",\"params\":{\"path\":\"{PROJECT}\"}}\n{\"id\":2,\"method\":\"resolve_project\",\"params\":{\"path\":\"{EMPTY}\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short. I'm writing the way I talk. And I leave the real take for you.\"}}\n"
+  },
+  {
+    "name": "bridge_rules_list",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"rules_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_checks_list",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"checks_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_malformed_json",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{not valid json\n"
+  },
+  {
+    "name": "bridge_protocol_errors",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "[]\n{\"id\":\"a\",\"method\":\"bogus\"}\n{\"id\":2,\"method\":\"ping\",\"params\":\"bad\"}\n"
+  },
+  {
+    "name": "init_empty_dir",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/new-voice"]
+  },
+  {
+    "name": "init_here_no_git",
+    "setup": "empty",
+    "argv": ["init", "--here", "--no-git"]
+  },
+  {
+    "name": "init_existing_error",
+    "setup": "sample",
+    "argv": ["init", "{PROJECT}"]
+  },
+  {
+    "name": "init_dir_and_here_error",
+    "setup": "empty",
+    "argv": ["init", "{TMP}/x", "--here"]
+  },
+  {
+    "name": "migrate_v01_no_git",
+    "setup": "empty",
+    "argv": ["migrate", "--project", "{TMP}/v01", "--no-git"],
+    "files": {
+      "v01/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3, \"silver\": 1, \"bronze\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"failUnder\": 70\n}\n",
+      "v01/.gitignore": "node_modules/\n\n# ghostless: local corpus (do not commit)\n# Your writing stays on this machine. The guide is derived from it.\ncorpus/\ntranscripts/\ngold/\nvoice-stats.json\nvoice-guide.md\nvoice-guide.paste.md\nedits-summary.md\nedits-summary.json\n",
+      "v01/corpus/gold/desk.md": "I write at the desk.\n",
+      "v01/gold/2026-01-02-notes/before.md": "Furthermore we leverage robust alignment.\n",
+      "v01/gold/2026-01-02-notes/after.md": "I keep the note short.\n",
+      "v01/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "migrate_already_current",
+    "setup": "sample",
+    "argv": ["migrate", "--no-git"]
+  },
+  {
+    "name": "migrate_edited_legacy_error",
+    "setup": "empty",
+    "argv": ["migrate", "--project", "{TMP}/v01-edited", "--no-git"],
+    "files": {
+      "v01-edited/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "v01-edited/.gitignore": "# ghostless: local corpus (do not commit)\ncorpus/\n"
+    }
+  },
+  {
+    "name": "build_after_corpus_change",
+    "setup": "sample_stale",
+    "argv": ["build"]
+  },
+  {
+    "name": "judge_section_archive",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "archive", "--json"]
+  },
+  {
+    "name": "judge_unknown_section_error",
+    "setup": "sample_built",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--section", "missing"]
+  },
+  {
+    "name": "judge_empty_draft",
+    "setup": "sample_built",
+    "argv": ["judge", "{TMP}/empty.md", "--json"],
+    "files": {
+      "empty.md": "   \n"
+    }
+  },
+  {
+    "name": "judge_stale_text",
+    "setup": "sample_stale",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "judge_stale_json",
+    "setup": "sample_stale",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md", "--json"]
+  },
+  {
+    "name": "judge_builds_missing_stats",
+    "setup": "sample",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"]
+  },
+  {
+    "name": "export_excerpts",
+    "setup": "sample_built",
+    "argv": ["export", "--excerpts"]
+  },
+  {
+    "name": "export_custom_out",
+    "setup": "sample_built",
+    "argv": ["export", "--out", "{TMP}/custom-paste.md"]
+  },
+  {
+    "name": "export_stale",
+    "setup": "sample_stale",
+    "argv": ["export"]
+  },
+  {
+    "name": "save_audience",
+    "setup": "sample",
+    "argv": ["save", "--audience", "Engineers who skim."]
+  },
+  {
+    "name": "save_style_append_existing",
+    "setup": "sample",
+    "argv": ["save", "--style", "Keep numbers grounded."],
+    "files": {
+      "project/STYLE.md": "# Style\n\n- 2026-01-01 Name the concrete stake in the first paragraph.\n"
+    }
+  },
+  {
+    "name": "save_empty_error",
+    "setup": "sample",
+    "argv": ["save", "--style", "   "]
+  },
+  {
+    "name": "error_corrupt_manifest_bad_kind",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-kind"],
+    "files": {
+      "bad-kind/manifest.json": "{\"kind\": \"other\", \"version\": 1}\n"
+    }
+  },
+  {
+    "name": "error_corrupt_manifest_bad_fail_under",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-fail"],
+    "files": {
+      "bad-fail/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"failUnder\": 999}\n"
+    }
+  },
+  {
+    "name": "error_corrupt_manifest_json",
+    "setup": "empty",
+    "argv": ["build", "--project", "{TMP}/bad-json"],
+    "files": {
+      "bad-json/manifest.json": "{not valid json\n"
+    }
+  },
+  {
+    "name": "error_corrupt_stats_non_object",
+    "setup": "sample",
+    "argv": ["judge", "{PROJECT}/drafts/closer.md"],
+    "files": {
+      "project/voice-stats.json": "[]\n"
+    }
+  },
+  {
+    "name": "promote_pair",
+    "setup": "sample",
+    "argv": ["promote", "2026-01-02-notes"],
+    "files": {
+      "project/gold/2026-01-02-notes/before.md": "Furthermore we leverage robust alignment.\n",
+      "project/gold/2026-01-02-notes/after.md": "I keep the note short.\n",
+      "project/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"provenance\": {\"origin\": \"ai-first\", \"confirmation\": \"none\", \"model\": null, \"tool\": null}, \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "bridge_build",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"build\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_save_note",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n{\"id\":2,\"method\":\"save_note\",\"params\":{\"project\":\"{PROJECT}\",\"kind\":\"style\",\"text\":\"Every claim needs a source.\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_needs_build",
+    "setup": "sample",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_section",
+    "setup": "sample_built",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\",\"section\":\"notes\"}}\n"
+  },
+  {
+    "name": "bridge_judge_text_stale",
+    "setup": "sample_stale",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"judge_text\",\"params\":{\"project\":\"{PROJECT}\",\"text\":\"I keep the note short.\"}}\n"
+  },
+  {
+    "name": "bridge_sessions_list",
+    "setup": "sample_with_session",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"sessions_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n"
+  },
+  {
+    "name": "bridge_session_snapshot_and_finish",
+    "setup": "sample_with_session",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"session_snapshot\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"after\":\"I keep the note short. I stop before it pads out.\\n\",\"notes\":\"Cut filler.\"}}\n{\"id\":2,\"method\":\"session_finish\",\"params\":{\"project\":\"{PROJECT}\",\"session\":\"{TODAY}-notes\",\"rebuild\":true}}\n"
+  },
+  {
+    "name": "eval_text",
+    "setup": "sample",
+    "argv": ["eval"]
+  },
+  {
+    "name": "eval_prose_seed_1_json",
+    "setup": "sample",
+    "argv": ["eval", "--seed", "1", "--json"]
+  },
+  {
+    "name": "eval_prose_holdout_2_text",
+    "setup": "sample",
+    "argv": ["eval", "--holdout", "2", "--seed", "7"]
+  },
+  {
+    "name": "eval_edits_cv_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-cv", "--cv", "--seed", "27", "--json"],
+    "files": {
+      "eval-cv/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3.0, \"silver\": 1.0, \"bronze\": 0.5, \"edited\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n",
+      "eval-cv/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+      "eval-cv/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.",
+      "eval-cv/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-02-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.",
+      "eval-cv/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-03-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.",
+      "eval-cv/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/holdouts/clinic.md": "Dr. Chen filed the U.S. paperwork. She printed a copy."
+    }
+  },
+  {
+    "name": "eval_edits_cv_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-cv", "--cv", "--seed", "27"],
+    "files": {
+      "eval-cv/manifest.json": "{\n  \"kind\": \"ghostless\",\n  \"version\": 1,\n  \"weights\": {\"gold\": 3.0, \"silver\": 1.0, \"bronze\": 0.5, \"edited\": 0.5},\n  \"goldVoiceMinimum\": 10,\n  \"updateCheck\": true,\n  \"failUnder\": 70\n}\n",
+      "eval-cv/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.",
+      "eval-cv/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.",
+      "eval-cv/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-02-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.",
+      "eval-cv/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/gold/2026-01-03-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.",
+      "eval-cv/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.",
+      "eval-cv/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-cv/holdouts/clinic.md": "Dr. Chen filed the U.S. paperwork. She printed a copy."
+    }
+  },
+  {
+    "name": "eval_edits_holdout_seed_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-split", "--holdout", "3", "--seed", "42", "--json"],
+    "files": {
+      "eval-split/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-split/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+      "eval-split/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+      "eval-split/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+      "eval-split/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-split/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+      "eval-split/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-split/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "eval_edits_holdout_neg_seed_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-neg", "--holdout", "2", "--seed", "-7"],
+    "files": {
+      "eval-neg/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-neg/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+      "eval-neg/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+      "eval-neg/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+      "eval-neg/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-neg/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+      "eval-neg/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-neg/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+    }
+  },
+  {
+    "name": "eval_edits_confirmed_checks_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/eval-checks", "--holdout", "1", "--seed", "0"],
+    "files": {
+      "eval-checks/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "eval-checks/voice-guide.md": "# Voice guide\n\nKeep it plain.\n",
+      "eval-checks/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "eval-checks/gold/2026-01-02-notes/before.md": "Level 9: starts the note. Then we stop.\n",
+      "eval-checks/gold/2026-01-02-notes/after.md": "The correction starts the note. Then we stop.\n",
+      "eval-checks/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+      "eval-checks/checks.json": "{\n  \"confirmed\": {\n    \"check:the-opener-does-not-copy-a-raw-label-91f2a0\": {\n      \"at\": \"2026-01-02T00:00:00Z\",\n      \"pair\": \"2026-01-02-notes\",\n      \"polarity\": \"forbid\",\n      \"section\": \"notes\",\n      \"span\": \"Level 9\",\n      \"text\": \"The opener does not copy a raw label.\"\n    }\n  },\n  \"kind\": \"ghostless-checks\",\n  \"rejected\": {},\n  \"version\": 1\n}\n"
+    }
+  },
+  {
+    "name": "eval_failure_too_little_gold_text",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/too-small"],
+    "files": {
+      "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n"
+    }
+  },
+  {
+    "name": "eval_failure_too_little_gold_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/too-small", "--json"],
+    "files": {
+      "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n"
+    }
+  },
+  {
+    "name": "eval_error_cv_and_holdout",
+    "setup": "sample",
+    "argv": ["eval", "--cv", "--holdout", "1"]
+  },
+  {
+    "name": "eval_error_cv_no_pairs",
+    "setup": "sample",
+    "argv": ["eval", "--cv"]
+  },
+  {
+    "name": "eval_holdouts_only_json",
+    "setup": "empty",
+    "argv": ["eval", "--project", "{TMP}/holdouts-only", "--json"],
+    "files": {
+      "holdouts-only/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n",
+      "holdouts-only/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "holdouts-only/holdouts/a-writer.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+      "holdouts-only/holdouts/b-tell.md": "I keep the delve short. I don't polish the first line.\n"
+    }
+  },
+  {
+    "name": "edit_session_text",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "edit_session_json",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes", "--json"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "edit_session_editor_nonzero",
+    "setup": "sample_with_editor_stub",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor",
+      "GHOSTLESS_STUB_EXIT": "3"
+    }
+  },
+  {
+    "name": "edit_session_missing_editor",
+    "setup": "sample",
+    "argv": ["edit", "{PROJECT}/drafts/ai-ish.md", "--section", "notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "sessions_open_text",
+    "setup": "sample_with_session_and_editor_stub",
+    "argv": ["sessions", "--open", "{TODAY}-notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "sessions_open_json",
+    "setup": "sample_with_session_and_editor_stub",
+    "argv": ["sessions", "--open", "{TODAY}-notes", "--json"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "sessions_open_missing_session",
+    "setup": "sample_with_session",
+    "argv": ["sessions", "--open", "does-not-exist"]
+  },
+  {
+    "name": "sessions_open_missing_editor",
+    "setup": "sample_with_session",
+    "argv": ["sessions", "--open", "{TODAY}-notes"],
+    "env": {
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "update_suppressed_env_no_update",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "1"
+    }
+  },
+  {
+    "name": "update_suppressed_env_check_zero",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "",
+      "GHOSTLESS_UPDATE_CHECK": "0"
+    }
+  },
+  {
+    "name": "update_suppressed_env_just_updated",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": "",
+      "GHOSTLESS_JUST_UPDATED": "1"
+    }
+  },
+  {
+    "name": "update_suppressed_home_config",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "home/.ghostless/config.json": "{\"updateCheck\": false}\n"
+    }
+  },
+  {
+    "name": "update_suppressed_manifest_flag",
+    "setup": "sample_from_empty",
+    "argv": ["which", "--project", "{PROJECT}"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "project/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1, \"updateCheck\": false}\n"
+    }
+  },
+  {
+    "name": "update_suppressed_fresh_stamp",
+    "setup": "sample",
+    "argv": ["locate"],
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    },
+    "files": {
+      "home/.ghostless/last-update-check": "9999999999\n"
+    }
+  },
+  {
+    "name": "update_suppressed_bridge",
+    "setup": "empty",
+    "argv": ["bridge"],
+    "stdin": "{\"id\":1,\"method\":\"ping\"}\n",
+    "env": {
+      "GHOSTLESS_LAUNCHER": "npm",
+      "GHOSTLESS_NO_UPDATE": ""
+    }
+  },
+  {
+    "name": "harness_doctor_no_project",
+    "setup": "empty_with_python_stub",
+    "argv": ["doctor"],
+    "env": {
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+    }
+  },
+  {
+    "name": "harness_doctor_with_project_and_skills",
+    "setup": "sample_with_installed_skills",
+    "argv": ["doctor"],
+    "env": {
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_EDITOR": "{TMP}/stub-editor"
+    }
+  },
+  {
+    "name": "harness_agents_default",
+    "setup": "empty",
+    "argv": ["agents"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_agents_detected",
+    "setup": "empty",
+    "argv": ["agents"],
+    "env": {
+      "PATH": ""
+    },
+    "files": {
+      "home/.cursor/.keep": "",
+      "home/.config/opencode/.keep": ""
+    }
+  },
+  {
+    "name": "harness_routing",
+    "setup": "empty",
+    "argv": ["routing"]
+  },
+  {
+    "name": "harness_install_skills_link",
+    "setup": "empty",
+    "argv": ["install-skills", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_install_skills_copy",
+    "setup": "empty",
+    "argv": ["install-skills", "--agent", "cursor", "--copy", "--no-launcher", "--verbose"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_setup_alias",
+    "setup": "empty",
+    "argv": ["setup", "--agent", "cursor", "--no-launcher"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_reset_non_tty_error",
+    "setup": "empty",
+    "argv": ["reset", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_uninstall_non_tty_error",
+    "setup": "empty",
+    "argv": ["uninstall", "--agent", "cursor"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_reset_yes",
+    "setup": "home_with_installed_skills",
+    "argv": ["reset", "--agent", "cursor", "--yes"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_uninstall_yes",
+    "setup": "home_with_installed_skills",
+    "argv": ["uninstall", "--agent", "cursor", "--yes"],
+    "env": {
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_update_checkout_clean",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": "{TMP}/bin"
+    }
+  },
+  {
+    "name": "harness_update_checkout_dirty",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": "{TMP}/bin",
+      "GHOSTLESS_STUB_GIT_DIFF": "1"
+    }
+  },
+  {
+    "name": "harness_update_checkout_no_git",
+    "setup": "temp_git_checkout",
+    "argv": ["update", "--agent", "cursor"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/checkout",
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_update_non_npm_error",
+    "setup": "temp_git_checkout",
+    "argv": ["update"],
+    "env": {
+      "GHOSTLESS_SUITE": "{TMP}/plain-suite",
+      "PATH": ""
+    }
+  },
+  {
+    "name": "harness_install_skills_help",
+    "setup": "empty",
+    "argv": ["install-skills", "--help"]
+  },
+  {
+    "name": "harness_install_skills_bad_flag",
+    "setup": "empty",
+    "argv": ["install-skills", "--unknown-flag"]
+  }
+]

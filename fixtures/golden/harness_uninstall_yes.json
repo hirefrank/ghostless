@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "uninstall",
+    "--agent",
+    "cursor",
+    "--yes"
+  ],
+  "env": {
+    "PATH": ""
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_uninstall_yes",
+  "setup": "home_with_installed_skills",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Remove ghostless skill links/copies from: cursor\nAlso remove installer data: <TMP>/home/.ghostless\nremoved <TMP>/home/.cursor/skills/ghostless-draft\nremoved <TMP>/home/.cursor/skills/ghostless-edit\nremoved <TMP>/home/.cursor/skills/ghostless-learn\nremoved <TMP>/home/.local/bin/ghostless\nremoved <TMP>/home/.ghostless\nReset complete (3 skill paths removed). The CLI is still installed.\n",
+  "written_files": []
+}

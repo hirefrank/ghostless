@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "-V"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "version_short",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "ghostless 0.1.0\n",
+  "written_files": []
+}

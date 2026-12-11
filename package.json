@@ -14,11 +14,13 @@
   },
   "files": [
     "bin/",
+    "native/",
     "lib/",
     "skills/",
     "docs/",
     "fixtures/",
     "!fixtures/contracts/**",
+    "!fixtures/golden/**",
     "setup",
     "SCHEMA.md",
     "README.md",

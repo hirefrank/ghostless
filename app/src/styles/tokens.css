@@ -1,0 +1,198 @@
+/* Declare the UI SDK cascade layer first so unlayered Ghostless tokens and styles win cleanly. */
+@layer ui-sdk;
+
+:root,
+:root[data-theme="system"],
+[data-theme="system"] {
+  color-scheme: light dark;
+
+  /* Surface & ink tokens (light baseline) */
+  --gl-bg: #faf9f6;
+  --gl-bg-subtle: #f2f0ea;
+  --gl-bg-elevated: #ffffff;
+  --gl-ink: #1c1b18;
+  --gl-ink-muted: #5c5952;
+  --gl-ink-faint: #8c887e;
+  --gl-border: #dfdcd4;
+  --gl-border-strong: #c8c4b8;
+  --gl-accent: #2c5282;
+  --gl-accent-soft: #e6eef8;
+  --gl-accent-ink: #ffffff;
+  --gl-status-ok: #276749;
+  --gl-status-warn: #975a16;
+  --gl-status-danger: #c53030;
+  --gl-warn-bg: #fef3c7;
+  --gl-warn-ink: #92400e;
+  --gl-code-bg: #efede6;
+
+  /* Map UI SDK tokens to Ghostless palette */
+  --ui-background: var(--gl-bg);
+  --ui-foreground: var(--gl-ink);
+  --ui-muted: var(--gl-bg-subtle);
+  --ui-muted-foreground: var(--gl-ink-muted);
+  --ui-border: var(--gl-border);
+  --ui-input: var(--gl-border-strong);
+  --ui-primary: var(--gl-accent);
+  --ui-primary-foreground: var(--gl-accent-ink);
+  --ui-ring: var(--gl-accent-soft);
+  --ui-ring-border: var(--gl-accent);
+  --ui-radius: 4px;
+
+  /* Typography tokens (matches editor/src/prefs.rs and editor/src/theme.rs) */
+  --gl-font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --gl-font-serif: "Georgia", "Noto Serif", "Liberation Serif", "Times New Roman", "Iowan Old Style", serif;
+  --gl-font-mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --gl-font-ui: var(--gl-font-sans);
+  --gl-font-prose: var(--gl-font-sans);
+  --gl-font-size-ui: 13px;
+  --gl-font-size-editor: 16.5px;
+  --gl-line-height-editor: 1.65;
+
+  /* Column width measure tokens (matches editor/src/theme.rs::measure_max_width) */
+  --gl-editor-measure: 720px;
+
+  /* Layout metrics (fluid / tiling-WM safe) */
+  --gl-toolbar-height: 40px;
+  --gl-tabs-height: 36px;
+  --gl-statusbar-height: 28px;
+  --gl-sidebar-width: clamp(180px, 22vw, 260px);
+  --gl-inspector-width: clamp(220px, 24vw, 300px);
+  --gl-space-1: 4px;
+  --gl-space-2: 8px;
+  --gl-space-3: 12px;
+  --gl-space-4: 16px;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]):not([data-theme="paper"]),
+  [data-theme="system"] {
+    --gl-bg: #171715;
+    --gl-bg-subtle: #1f1f1c;
+    --gl-bg-elevated: #262622;
+    --gl-ink: #eceae4;
+    --gl-ink-muted: #a29e94;
+    --gl-ink-faint: #6f6c64;
+    --gl-border: #31302b;
+    --gl-border-strong: #46443d;
+    --gl-accent: #63a4ff;
+    --gl-accent-soft: #1f334d;
+    --gl-accent-ink: #0f1722;
+    --gl-status-ok: #68d391;
+    --gl-status-warn: #f6ad55;
+    --gl-status-danger: #fc8181;
+    --gl-warn-bg: #452c0c;
+    --gl-warn-ink: #fbd38d;
+    --gl-code-bg: #242420;
+  }
+}
+
+:root[data-theme="light"],
+[data-theme="light"] {
+  color-scheme: light;
+  --gl-bg: #faf9f6;
+  --gl-bg-subtle: #f2f0ea;
+  --gl-bg-elevated: #ffffff;
+  --gl-ink: #1c1b18;
+  --gl-ink-muted: #5c5952;
+  --gl-ink-faint: #8c887e;
+  --gl-border: #dfdcd4;
+  --gl-border-strong: #c8c4b8;
+  --gl-accent: #2c5282;
+  --gl-accent-soft: #e6eef8;
+  --gl-accent-ink: #ffffff;
+  --gl-status-ok: #276749;
+  --gl-status-warn: #975a16;
+  --gl-status-danger: #c53030;
+  --gl-warn-bg: #fef3c7;
+  --gl-warn-ink: #92400e;
+  --gl-code-bg: #efede6;
+}
+
+:root[data-theme="dark"],
+[data-theme="dark"] {
+  color-scheme: dark;
+  --gl-bg: #171715;
+  --gl-bg-subtle: #1f1f1c;
+  --gl-bg-elevated: #262622;
+  --gl-ink: #eceae4;
+  --gl-ink-muted: #a29e94;
+  --gl-ink-faint: #6f6c64;
+  --gl-border: #31302b;
+  --gl-border-strong: #46443d;
+  --gl-accent: #63a4ff;
+  --gl-accent-soft: #1f334d;
+  --gl-accent-ink: #0f1722;
+  --gl-status-ok: #68d391;
+  --gl-status-warn: #f6ad55;
+  --gl-status-danger: #fc8181;
+  --gl-warn-bg: #452c0c;
+  --gl-warn-ink: #fbd38d;
+  --gl-code-bg: #242420;
+}
+
+/* Warm Paper palette matching editor/src/theme.rs::build_kit(ThemeMode::Paper) */
+:root[data-theme="paper"],
+[data-theme="paper"] {
+  color-scheme: light;
+  --gl-bg: #faf6ee;
+  --gl-bg-subtle: #f4efe6;
+  --gl-bg-elevated: #f7f2e8;
+  --gl-ink: #2b251f;
+  --gl-ink-muted: #6a6055;
+  --gl-ink-faint: #9a8f82;
+  --gl-border: #e3dacb;
+  --gl-border-strong: #d5cabb;
+  --gl-accent: #6b4c35;
+  --gl-accent-soft: #ece5d8;
+  --gl-accent-ink: #faf6ee;
+  --gl-status-ok: #2f6b47;
+  --gl-status-warn: #8c5319;
+  --gl-status-danger: #a8322d;
+  --gl-warn-bg: #f6e7c8;
+  --gl-warn-ink: #6e3f12;
+  --gl-code-bg: #ece5d8;
+}
+
+/* Re-bind UI SDK tokens on themed elements so scoped roots update dynamically */
+[data-theme] {
+  --ui-background: var(--gl-bg);
+  --ui-foreground: var(--gl-ink);
+  --ui-muted: var(--gl-bg-subtle);
+  --ui-muted-foreground: var(--gl-ink-muted);
+  --ui-border: var(--gl-border);
+  --ui-input: var(--gl-border-strong);
+  --ui-primary: var(--gl-accent);
+  --ui-primary-foreground: var(--gl-accent-ink);
+  --ui-ring: var(--gl-accent-soft);
+  --ui-ring-border: var(--gl-accent);
+}
+
+/* Font choice tokens */
+[data-font="sans"] {
+  --gl-font-prose: var(--gl-font-sans);
+}
+
+[data-font="serif"] {
+  --gl-font-prose: var(--gl-font-serif);
+}
+
+[data-font="mono"] {
+  --gl-font-prose: var(--gl-font-mono);
+}
+
+/* Column measure presets */
+[data-measure="narrow"] {
+  --gl-editor-measure: 620px;
+}
+
+[data-measure="medium"] {
+  --gl-editor-measure: 720px;
+}
+
+[data-measure="wide"] {
+  --gl-editor-measure: 860px;
+}
+
+[data-measure="full"] {
+  --gl-editor-measure: none;
+}

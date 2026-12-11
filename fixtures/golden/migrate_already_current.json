@@ -1,0 +1,52 @@
+{
+  "argv": [
+    "migrate",
+    "--no-git"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "migrate_already_current",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Voice data: <TMP>/project\n  .gitignore: now tracks writing and ignores generated files, drafts, and raw media\n  created transcripts, gold, sessions, holdouts\nGit: skipped (--no-git). No repository was created.\nNothing was staged, committed, or pushed, and no remote was added.\n",
+  "written_files": [
+    {
+      "content": "# ghostless: voice-data repository\n# Tracked on purpose: manifest.json, rules.json, checks.json, corpus/, transcripts/, gold/,\n# sessions/, holdouts/, and the optional STYLE.md and AUDIENCE.md. Everything\n# below is generated, temporary, or raw media.\nvoice-stats.json\nvoice-guide.md\nvoice-guide.paste.md\n*.paste.md\nedits-summary.md\nedits-summary.json\n/stats/\n/exports/\n/drafts/\n\n# Temporary and editor files\n*.tmp\n*.swp\n*.swo\n*~\n*.bak\n.DS_Store\nThumbs.db\n\n# Raw media. Keep the transcript, not the recording.\n/raw/\n*.wav\n*.mp3\n*.m4a\n*.aac\n*.flac\n*.ogg\n*.opus\n*.aiff\n*.aif\n*.caf\n*.mp4\n*.mov\n*.mkv\n*.webm\n",
+      "path": "project/.gitignore"
+    },
+    {
+      "content": "",
+      "path": "project/corpus/bronze/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/corpus/gold/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/corpus/silver/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/corpus/spoken/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/gold/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/holdouts/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/sessions/.gitkeep"
+    },
+    {
+      "content": "",
+      "path": "project/transcripts/.gitkeep"
+    }
+  ]
+}

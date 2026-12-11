@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "sessions",
+    "--open",
+    "does-not-exist"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "sessions_open_missing_session",
+  "setup": "sample_with_session",
+  "stderr": "ghostless: No edit session does-not-exist. Run `ghostless sessions` to list them.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

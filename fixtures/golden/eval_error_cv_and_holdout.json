@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "eval",
+    "--cv",
+    "--holdout",
+    "1"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "eval_error_cv_and_holdout",
+  "setup": "sample",
+  "stderr": "ghostless: Pass either --cv or --holdout, not both.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

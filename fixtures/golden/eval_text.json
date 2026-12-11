@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "eval"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "eval_text",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Held-out evaluation: 1 of 2 gold pieces held out (seed 0)\ntrain: 4 pieces, 146 words, 11 sentences, low confidence\nheld out: 1 judged, mean score 76, pass rate 100%\nNo edit pairs yet, so acceptance cannot be measured. The held-out score only shows whether the targets travel.\nconfirmed checks: none\n  No edit pairs, so there are no confirmed checks to grade.\n\nitems:\n  corpus/gold/notes/walk.md  score 76\n\nnote: No edit pairs captured yet. This only checks that the score generalizes to unseen gold; run `ghostless learn` after an editing session to test acceptance.\n",
+  "written_files": []
+}

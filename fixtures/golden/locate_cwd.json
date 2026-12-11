@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "locate_cwd",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "<TMP>/project (via cwd)\n",
+  "written_files": []
+}

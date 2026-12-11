@@ -12,3 +12,4 @@ scripts/
 coverage.json
 
 fixtures/contracts/
+fixtures/golden/

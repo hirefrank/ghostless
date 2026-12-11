@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "eval",
+    "--holdout",
+    "2",
+    "--seed",
+    "7"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "eval_prose_holdout_2_text",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Held-out evaluation: 2 of 2 gold pieces held out (seed 7)\ntrain: 3 pieces, 113 words, 7 sentences, low confidence\nheld out: 2 judged, mean score 68, pass rate 50%\nNo edit pairs yet, so acceptance cannot be measured. The held-out score only shows whether the targets travel.\nconfirmed checks: none\n  No edit pairs, so there are no confirmed checks to grade.\n\nitems:\n  corpus/gold/notes/desk.md  score 71\n  corpus/gold/notes/walk.md  score 65\n\nnote: No edit pairs captured yet. This only checks that the score generalizes to unseen gold; run `ghostless learn` after an editing session to test acceptance.\n",
+  "written_files": []
+}

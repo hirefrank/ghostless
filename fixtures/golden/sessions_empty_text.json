@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "sessions"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "sessions_empty_text",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "No edit sessions yet.\n",
+  "written_files": []
+}

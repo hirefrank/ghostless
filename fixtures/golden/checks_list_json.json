@@ -1,0 +1,15 @@
+{
+  "argv": [
+    "checks",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "checks_list_json",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"confirmed\": [],\n  \"pending\": [],\n  \"rejected\": []\n}\n",
+  "written_files": []
+}

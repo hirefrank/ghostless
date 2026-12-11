@@ -57,9 +57,10 @@ New bridge method: add a `match` arm in `lib/ghostless/bridge.py`, the result
 type in `lib/ghostless/schema.py`, and the method list in `SCHEMA.md`. Wire
 the editor client only when the desktop UI calls it.
 
-Version bump: change `package.json`, `pyproject.toml`,
-`ghostless.__version__` in `lib/ghostless/__init__.py`, `editor/Cargo.toml`,
-and `metadata.version` in `skills/*/SKILL.md` together. Follow
+Version bump: change `package.json`, `Cargo.toml` (`[workspace.package]`),
+`pyproject.toml`, `ghostless.__version__` in `lib/ghostless/__init__.py`,
+`editor/Cargo.toml`, `src-tauri/tauri.conf.json`, and `metadata.version` in
+`skills/*/SKILL.md` together. `tests/test_project.py` compares them. Follow
 `docs/RELEASE.md` for the changelog and the tag.
 
 ## State invariants

@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {
+    "GHOSTLESS_LAUNCHER": "npm",
+    "GHOSTLESS_NO_UPDATE": ""
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "update_suppressed_bridge",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"ping\"}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"version\":\"0.1.0\"}}\n",
+  "written_files": []
+}

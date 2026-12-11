@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "which"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "which_with_project",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "suite=<SUITE>\ndata=<TMP>/home/.ghostless\nversion=0.1.0\nproject=<TMP>/project\nproject_source=cwd\n",
+  "written_files": []
+}

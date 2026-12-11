@@ -59,6 +59,8 @@ class NativeHarnessTests(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "Node is needed for the npm launcher")
     def test_node_launcher_uses_python_without_bash(self) -> None:
         env = os.environ.copy()
+        env.pop("GHOSTLESS_BIN", None)
+        env["GHOSTLESS_ENGINE"] = "python"
         env["GHOSTLESS_PYTHON"] = sys.executable
         env["GHOSTLESS_NO_UPDATE"] = "1"
         completed = subprocess.run(
@@ -84,7 +86,15 @@ class NativeHarnessTests(unittest.TestCase):
             before.write_text("I write.\n", encoding="utf-8")
             after.write_text("I wrote this.\n", encoding="utf-8")
             env = os.environ.copy()
-            env.update({"GHOSTLESS_PYTHON": sys.executable, "GHOSTLESS_NO_UPDATE": "1", "PYTHONIOENCODING": "ascii"})
+            env.pop("GHOSTLESS_BIN", None)
+            env.update(
+                {
+                    "GHOSTLESS_ENGINE": "python",
+                    "GHOSTLESS_PYTHON": sys.executable,
+                    "GHOSTLESS_NO_UPDATE": "1",
+                    "PYTHONIOENCODING": "ascii",
+                }
+            )
             completed = subprocess.run(
                 [
                     "node",

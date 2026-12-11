@@ -1,0 +1,37 @@
+{
+  "argv": [
+    "edit",
+    "{PROJECT}/drafts/ai-ish.md",
+    "--section",
+    "notes"
+  ],
+  "env": {
+    "GHOSTLESS_EDITOR": "{TMP}/stub-editor",
+    "GHOSTLESS_STUB_EXIT": "3"
+  },
+  "exit_code": 3,
+  "files": {},
+  "name": "edit_session_editor_nonzero",
+  "setup": "sample_with_editor_stub",
+  "stderr": "Finish later with: ghostless finish --session <TODAY>-notes\n",
+  "stdin": null,
+  "stdout": "Started <TODAY>-notes\n  original: <TMP>/project/sessions/<TODAY>-notes/before.md\n  working:  <TMP>/project/sessions/<TODAY>-notes/after.md\nFinish with: ghostless finish --session <TODAY>-notes\nOpening the desktop editor for <TODAY>-notes\n",
+  "written_files": [
+    {
+      "content": "--project\n<TMP>/project\n--session\n<TODAY>-notes\n--link-draft\n<TMP>/project/drafts/ai-ish.md\n",
+      "path": "editor-argv.txt"
+    },
+    {
+      "content": "It's not a note, it's a framework. Furthermore, we must delve into the clear, concise, and compelling path — a seamless tapestry — that will elevate the work.\n",
+      "path": "project/sessions/<TODAY>-notes/after.md"
+    },
+    {
+      "content": "It's not a note, it's a framework. Furthermore, we must delve into the clear, concise, and compelling path — a seamless tapestry — that will elevate the work.\n",
+      "path": "project/sessions/<TODAY>-notes/before.md"
+    },
+    {
+      "content": "{\n  \"kind\": \"ghostless-edit-session\",\n  \"version\": 1,\n  \"id\": \"<TODAY>-notes\",\n  \"date\": \"<TODAY>\",\n  \"createdAt\": \"<TIMESTAMP>\",\n  \"section\": \"notes\",\n  \"origin\": \"ai-first\",\n  \"sources\": [],\n  \"sourceDraftName\": \"ai-ish.md\",\n  \"status\": \"open\",\n  \"beforeFile\": \"before.md\",\n  \"afterFile\": \"after.md\",\n  \"notesFile\": \"notes.md\",\n  \"receiptFile\": \"receipt.json\",\n  \"beforeSha256\": \"3997a463a54675ec4c06dc753059671ee581289e5767403cf7215c77b7598f64\"\n}\n",
+      "path": "project/sessions/<TODAY>-notes/session.json"
+    }
+  ]
+}

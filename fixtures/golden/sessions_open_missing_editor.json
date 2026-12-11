@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "sessions",
+    "--open",
+    "{TODAY}-notes"
+  ],
+  "env": {
+    "GHOSTLESS_EDITOR": "{TMP}/missing-editor"
+  },
+  "exit_code": 2,
+  "files": {},
+  "name": "sessions_open_missing_editor",
+  "setup": "sample_with_session",
+  "stderr": "editor: GHOSTLESS_EDITOR does not exist: <TMP>/missing-editor\n",
+  "stdin": null,
+  "stdout": "Opening <TODAY>-notes\n",
+  "written_files": []
+}

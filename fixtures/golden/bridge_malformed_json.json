@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_malformed_json",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": "{not valid json\n",
+  "stdout": "{\"id\":null,\"ok\":false,\"error\":\"Expecting property name enclosed in double quotes: line 1 column 2 (char 1)\"}\n",
+  "written_files": []
+}

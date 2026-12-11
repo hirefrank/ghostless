@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/too-small"
+  ],
+  "env": {},
+  "exit_code": 1,
+  "files": {
+    "too-small/corpus/gold/only.md": "I keep the note short. I don't polish the first line.\n",
+    "too-small/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n"
+  },
+  "name": "eval_failure_too_little_gold_text",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "ghostless eval: Need at least two gold prose pieces to hold one out. Add writing to corpus/gold or learn an edit pair.\nconfirmed checks: none\n  No edit pairs, so there are no confirmed checks to grade.\n",
+  "written_files": []
+}

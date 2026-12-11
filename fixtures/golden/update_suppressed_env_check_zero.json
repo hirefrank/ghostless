@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "locate"
+  ],
+  "env": {
+    "GHOSTLESS_LAUNCHER": "npm",
+    "GHOSTLESS_NO_UPDATE": "",
+    "GHOSTLESS_UPDATE_CHECK": "0"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "update_suppressed_env_check_zero",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "<TMP>/project (via cwd)\n",
+  "written_files": []
+}

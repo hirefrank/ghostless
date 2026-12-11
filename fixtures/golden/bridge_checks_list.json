@@ -1,0 +1,14 @@
+{
+  "argv": [
+    "bridge"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "bridge_checks_list",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": "{\"id\":1,\"method\":\"checks_list\",\"params\":{\"project\":\"{PROJECT}\"}}\n",
+  "stdout": "{\"id\":1,\"ok\":true,\"result\":{\"confirmed\":[],\"pending\":[],\"rejected\":[]}}\n",
+  "written_files": []
+}

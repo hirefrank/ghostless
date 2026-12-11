@@ -1,0 +1,18 @@
+{
+  "argv": [
+    "judge",
+    "{TMP}/empty.md",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 1,
+  "files": {
+    "empty.md": "   \n"
+  },
+  "name": "judge_empty_draft",
+  "setup": "sample_built",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"ok\": false,\n  \"score\": 0,\n  \"failUnder\": 70,\n  \"section\": \"all\",\n  \"checks\": [],\n  \"banned\": [],\n  \"confirmedRules\": [],\n  \"structure\": [],\n  \"placeholders\": [],\n  \"draft\": {},\n  \"targets\": {\n    \"rhythmWords\": 238.0,\n    \"rhythmSentences\": 27.5,\n    \"dictionWords\": 216.0,\n    \"formatParagraphs\": 7.5,\n    \"medianSentenceLength\": 7,\n    \"sentenceLengthDistribution\": {\n      \"short\": 0.8727,\n      \"medium\": 0.1091,\n      \"long\": 0.0182\n    },\n    \"contractionsPer1k\": 37.8151,\n    \"iPer1k\": 96.6387,\n    \"emDashesPer1k\": 0.0,\n    \"questionsPer1k\": 4.6296,\n    \"medianParagraphLength\": 21,\n    \"openerShare\": 0.4,\n    \"openers\": {\n      \"and\": 0.1455,\n      \"but\": 0.1091,\n      \"so\": 0.1455\n    }\n  },\n  \"confidence\": {\n    \"level\": \"low\",\n    \"trustworthy\": false,\n    \"pieces\": 5,\n    \"words\": 167,\n    \"writtenWords\": 145,\n    \"sentences\": 14,\n    \"minimums\": {\n      \"words\": 1500,\n      \"pieces\": 3\n    },\n    \"note\": \"Small sample: 167 measured words in 5 piece(s). Below 1500 words or 3 pieces, treat the score as a smoke test, not a verdict.\"\n  },\n  \"lowConfidence\": true,\n  \"error\": \"Draft is empty.\",\n  \"stale\": false,\n  \"staleSources\": []\n}\n",
+  "written_files": []
+}

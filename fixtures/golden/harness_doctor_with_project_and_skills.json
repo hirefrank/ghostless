@@ -1,0 +1,17 @@
+{
+  "argv": [
+    "doctor"
+  ],
+  "env": {
+    "GHOSTLESS_EDITOR": "{TMP}/stub-editor",
+    "PATH": "{TMP}/bin"
+  },
+  "exit_code": 0,
+  "files": {},
+  "name": "harness_doctor_with_project_and_skills",
+  "setup": "sample_with_installed_skills",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Python: <PYTHON>\nSuite: <SUITE>\nData: <TMP>/home/.ghostless\nProject: <TMP>/project (via cwd)\nLauncher: <TMP>/home/.local/bin/ghostless\neditor: <TMP>/stub-editor\nclaude-code: 3/3 skills in <TMP>/home/.claude/skills\n",
+  "written_files": []
+}

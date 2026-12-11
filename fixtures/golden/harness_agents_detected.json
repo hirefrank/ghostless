@@ -1,0 +1,19 @@
+{
+  "argv": [
+    "agents"
+  ],
+  "env": {
+    "PATH": ""
+  },
+  "exit_code": 0,
+  "files": {
+    "home/.config/opencode/.keep": "",
+    "home/.cursor/.keep": ""
+  },
+  "name": "harness_agents_detected",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "claude-code\t<TMP>/home/.claude/skills\t\ncursor\t<TMP>/home/.cursor/skills\tdetected\ncodex\t<TMP>/home/.codex/skills\t\nopencode\t<TMP>/home/.config/opencode/skills\tdetected\npi\t<TMP>/home/.pi/agent/skills\t\ngemini-cli\t<TMP>/home/.gemini/skills\t\nhermes-agent\t<TMP>/home/.hermes/skills\t\nmuse\t<TMP>/home/.agents/skills\t\nagents\t<TMP>/home/.agents/skills\t\n",
+  "written_files": []
+}

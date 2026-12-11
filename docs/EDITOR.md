@@ -80,3 +80,34 @@ Use Cmd on macOS and Ctrl on Linux or Windows. The **Command Palette** also list
 | Cmd/Ctrl+= / Cmd/Ctrl+- / Cmd/Ctrl+0 | Increase / decrease / reset font size |
 
 Text, settings, and edit evidence stay on the local filesystem. The editor runs the local `ghostless bridge` with release checks disabled. A copied project keeps its UTF-8 session files and their relative paths.
+
+## Studio (Tauri)
+
+Ghostless Writing Studio is being migrated from Rune (`editor/`) to a unified Tauri v2 dual-mode binary (`ghostless`) for **macOS and Linux** that links the Rust voice core (`crates/core`), CLI (`crates/cli`), and headless Studio backend (`crates/studio`) directly in-process with a plain TypeScript frontend (`app/`, built on UI SDK + CodeMirror 6). Like the Rune editor, the Tauri Studio is built from a checkout during the migration and is not part of the npm package.
+
+### Launch and shared preferences
+
+- **Dual-mode dispatch:** running `ghostless` with no arguments, `ghostless edit <draft>`, `ghostless sessions --open <id>`, or the launch flags `--folder`, `--draft`, `--session`, or `--link-draft` opens Studio; all other subcommands and flags (including `ghostless --help`) run headlessly on stdio and exit before GTK/WebView initialization.
+- **Themes, fonts, measure, and Focus Mode:** open **View Settings (`Aa`)** or the **Command Palette** (`Cmd/Ctrl+Shift+P`) to pick a theme (`System`, `Light`, `Dark`, `Paper`), prose font (`Sans`, `Serif`, `Mono`), font size (`13–24 px`, default `16.5 px`, via `Cmd/Ctrl+=`, `Cmd/Ctrl+-`, `Cmd/Ctrl+0`), column width (`Narrow` `620 px`, `Medium` `720 px`, `Wide` `860 px`, `Full`), Auto-save, Spellcheck, or Show all files. Toggle **Focus Mode** with `F11` or `Cmd/Ctrl+Shift+Enter` (and exit with `Esc`, `F11`, or the footer button) to hide sidebars, toolbar, tabs, and the full status bar in favor of a minimal word-count footer.
+- **Shared state file:** Studio reads and atomically updates `~/.ghostless/editor-state.json` (or `$GHOSTLESS_HOME/editor-state.json`) under an OS advisory lock using the same keys as the Rune editor (`recent_workspaces`, `last_workspace`, `last_open_files`, `session_links`, and `ui.{sidebar_open,sidebar_width,inspector_open,inspector_width,autosave_workspace_files,theme,font_family,font_size,measure,show_all_files,voice_lens,spellcheck}`), so switching between Rune and Studio preserves preferences and workspace links.
+
+### Feature parity checklist (Studio vs Rune editor)
+
+- [x] **Unified dual-mode CLI/GUI dispatch** (`ghostless` no-arg GUI, `edit`, `sessions --open`, `--folder`/`--draft`/`--session`/`--link-draft`, Linux Wayland DMA-BUF guard)
+- [x] **Workspace sidebar tree, sessions, and voice files** (Rune exclusion & natural-sort parity, `Show all files`, active/finished sessions, `Rules & Checks` pending badge, read-only `voice-guide.md`)
+- [x] **Document tabs & ownership invariants** (dirty/read-only indicators, unique `(voice_project, session_id)` tab ownership, single writable `mirror_path` with session-local fallback)
+- [x] **Write canvas & Markdown editing** (CodeMirror 6 Markdown, frontmatter/code-fence/`[WRITER: ...]` placeholder decorations, `Cmd/Ctrl+B/I/K` and list continuation/indentation with read-only guards)
+- [x] **Sanitized Markdown Preview** (`markdown-it` + strict `DOMPurify` allowlist in UI SDK `ScrollArea`, frontmatter pills, source-range attributes, `Cmd/Ctrl+Shift+V`)
+- [x] **Reference Split** (UI SDK `Resizable` split pane, session `before.md` / sibling / `STYLE.md` defaults, Preview vs read-only Source toggle, Edit in Tab, watcher auto-refresh, `Cmd/Ctrl+\`)
+- [x] **Compare view & hunk reverts** (`@codemirror/merge` Split/Unified layouts backed by Rust diff hunks, undoable hunk and full-baseline reverts, read-only and external-conflict guards, `Cmd/Ctrl+D`)
+- [x] **Voice Inspector & Voice Lens** (in-process mtime-cached `judge_text`/`build`, score/gaps/confidence/stale banner, metric bars, tells, confirmed rules, structure, live checks, outline, placeholder jump `F8`/`Cmd/Ctrl+Shift+.`, CodeMirror `StateField` underlines, `STYLE.md`/`AUDIENCE.md` note saving, `Cmd/Ctrl+J` & `Cmd/Ctrl+L`)
+- [x] **Rules & Checks modal, Finish & Learn modal, Status Bar & Toasts** (`rejected > retired > confirmed` enforcement, `receipt.json`/`beforeSha256` invariants, placeholder jump, check retry, **Rebuild** & **Promote to gold** toast actions, reading time, Voice pill, Auto-save toggle)
+- [x] **Find/Replace, Workspace Search, Quick Switcher & Command Palette** (`@codemirror/search` bar with `Aa`/`\b`, cancellable Rust folder search with UTF-16 offsets and open-buffer overrides, UI SDK `Command` fuzzy ranking/highlights, unified Escape/backdrop focus return)
+- [x] **Rust-owned autosave, crash recovery, `notify` watcher & External Conflict dialog** (1.5 s file / 800 ms session debounce, `File::lock` advisory locks + atomic writes, `~/.ghostless/recovery`, focus-loss & close-requested flush, Keep Mine / Reload from Disk / Compare)
+- [x] **Focus mode, themes, fonts, column width & `~/.ghostless/editor-state.json` persistence** (`System`/`Light`/`Dark`/`Paper` CSS tokens, `Sans`/`Serif`/`Mono` stacks, `13–24 px` sizing, `Narrow`/`Medium`/`Wide`/`Full` measure, View Settings `Aa` dialog, Spellcheck, Focus Mode with `Esc`/`F11`, Rune-compatible state file)
+- [ ] **Welcome screen & native file/folder dialogs** (`Open Folder` `Cmd/Ctrl+O`, `Open File` `Cmd/Ctrl+Shift+O`, `New File` `Cmd/Ctrl+N`, file rename/delete, recent-workspaces Welcome screen)
+- [ ] **In-app session tracking & standalone export** (`Track Session` / `Start Edit Session` dialog from an open draft, `Save Final Copy As…` export for standalone sessions)
+- [ ] **Tab-navigation shortcuts & full tab/link restoration** (`Cmd/Ctrl+W`, `Cmd/Ctrl+Tab` / `Cmd/Ctrl+Shift+Tab`, persisting `last_open_files` per workspace and `session_links` mirror records on disk)
+- [ ] **Single-instance launch forwarding** (`tauri-plugin-single-instance` focusing an existing Studio window and forwarding second-launch CLI targets)
+- [ ] **Live WebView CSP verification & Playwright end-to-end suite** (verifying `@layer ui-sdk` and CodeMirror 6 `style-mod` under `src-tauri/tauri.conf.json` CSP on WKWebView and WebKitGTK)
+- [ ] **Distribution packaging, signing & updaters** (macOS Developer ID / `notarytool` + `tauri-plugin-updater` with `requireSignedVersion: true`, Linux home-folder `.tar.gz` + `ghostless update` minisign verification, production `.icns`/icon artwork)

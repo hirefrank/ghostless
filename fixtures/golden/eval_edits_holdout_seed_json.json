@@ -1,0 +1,37 @@
+{
+  "argv": [
+    "eval",
+    "--project",
+    "{TMP}/eval-split",
+    "--holdout",
+    "3",
+    "--seed",
+    "42",
+    "--json"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "eval-split/corpus/gold/desk.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/corpus/gold/walk.md": "I take the long way home. So the walk clears my head.\n\nAnd I leave the phone behind when I go.\n",
+    "eval-split/gold/2026-01-01-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/gold/2026-01-01-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/gold/2026-01-01-notes/meta.json": "{\"date\": \"2026-01-01\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-split/gold/2026-01-02-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/gold/2026-01-02-notes/before.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays plain.\n",
+    "eval-split/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-split/gold/2026-01-03-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/gold/2026-01-03-notes/before.md": "Furthermore, we must delve into a seamless tapestry that elevates the work and fosters alignment across every layer of the organization.\n",
+    "eval-split/gold/2026-01-03-notes/meta.json": "{\"date\": \"2026-01-03\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-split/gold/2026-01-04-notes/after.md": "I keep the note short. I don't polish the first line.\n\nAnd I stop when the coffee is cold. So the page stays messy.\n",
+    "eval-split/gold/2026-01-04-notes/before.md": "It's not a note, it's a framework. We inspire, empower, and transform.\n",
+    "eval-split/gold/2026-01-04-notes/meta.json": "{\"date\": \"2026-01-04\", \"section\": \"notes\", \"origin\": \"ai-first\", \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n",
+    "eval-split/manifest.json": "{\"kind\": \"ghostless\", \"version\": 1}\n"
+  },
+  "name": "eval_edits_holdout_seed_json",
+  "setup": "empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "{\n  \"ok\": true,\n  \"mode\": \"edits\",\n  \"cv\": false,\n  \"seed\": 42,\n  \"totalCount\": 4,\n  \"holdoutCount\": 3,\n  \"train\": {\n    \"pieces\": 3,\n    \"words\": 45,\n    \"writtenWords\": 45,\n    \"sentences\": 7,\n    \"confidence\": \"low\"\n  },\n  \"holdout\": {\n    \"pieces\": 3,\n    \"judged\": 3,\n    \"meanScore\": 80.6667,\n    \"minScore\": 54.0,\n    \"maxScore\": 94.0,\n    \"meanEditRate\": 0.3195,\n    \"passRate\": 0.6667\n  },\n  \"correlation\": {\n    \"pearson\": -0.9992,\n    \"spearman\": -0.866,\n    \"n\": 3\n  },\n  \"acceptance\": {\n    \"threshold\": 0.15,\n    \"accepted\": {\n      \"count\": 2,\n      \"meanScore\": 94.0\n    },\n    \"revised\": {\n      \"count\": 1,\n      \"meanScore\": 54.0\n    },\n    \"scoreGap\": 40.0\n  },\n  \"direction\": \"negative\",\n  \"verdict\": \"Higher scores came with lighter edits (r=-0.87, n=3).\",\n  \"items\": [\n    {\n      \"kind\": \"edit\",\n      \"slug\": \"2026-01-01-notes\",\n      \"section\": \"notes\",\n      \"origin\": \"ai-first\",\n      \"words\": 24,\n      \"score\": 94,\n      \"ok\": true,\n      \"editRate\": 0.0,\n      \"accepted\": true\n    },\n    {\n      \"kind\": \"edit\",\n      \"slug\": \"2026-01-02-notes\",\n      \"section\": \"notes\",\n      \"origin\": \"ai-first\",\n      \"words\": 24,\n      \"score\": 94,\n      \"ok\": true,\n      \"editRate\": 0.0417,\n      \"accepted\": true\n    },\n    {\n      \"kind\": \"edit\",\n      \"slug\": \"2026-01-04-notes\",\n      \"section\": \"notes\",\n      \"origin\": \"ai-first\",\n      \"words\": 12,\n      \"score\": 54,\n      \"ok\": false,\n      \"editRate\": 0.9167,\n      \"accepted\": false\n    }\n  ],\n  \"notes\": [\n    \"The train sample is small, so treat the correlation as a direction, not a verdict.\"\n  ],\n  \"holdouts\": null,\n  \"confirmedChecks\": {\n    \"passes\": 0,\n    \"total\": 0,\n    \"label\": null,\n    \"session\": null,\n    \"fresh\": false,\n    \"skillSha256\": null,\n    \"skillFiles\": {},\n    \"guideSha256\": null,\n    \"items\": [],\n    \"note\": \"No confirmed checks yet. A saved check stays inactive until you confirm it.\"\n  }\n}\n",
+  "written_files": []
+}

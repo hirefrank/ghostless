@@ -1,0 +1,16 @@
+{
+  "argv": [
+    "init",
+    "{TMP}/x",
+    "--here"
+  ],
+  "env": {},
+  "exit_code": 2,
+  "files": {},
+  "name": "init_dir_and_here_error",
+  "setup": "empty",
+  "stderr": "ghostless: pass either a directory or --here.\n",
+  "stdin": null,
+  "stdout": "",
+  "written_files": []
+}

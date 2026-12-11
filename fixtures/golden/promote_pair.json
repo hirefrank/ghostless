@@ -1,0 +1,32 @@
+{
+  "argv": [
+    "promote",
+    "2026-01-02-notes"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {
+    "project/gold/2026-01-02-notes/after.md": "I keep the note short.\n",
+    "project/gold/2026-01-02-notes/before.md": "Furthermore we leverage robust alignment.\n",
+    "project/gold/2026-01-02-notes/meta.json": "{\"date\": \"2026-01-02\", \"section\": \"notes\", \"origin\": \"ai-first\", \"provenance\": {\"origin\": \"ai-first\", \"confirmation\": \"none\", \"model\": null, \"tool\": null}, \"kind\": \"prose\", \"beforeFile\": \"before.md\", \"afterFile\": \"after.md\"}\n"
+  },
+  "name": "promote_pair",
+  "setup": "sample",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "gold/2026-01-02-notes\n  edited → gold\n  origin ai-first, confirmation promoted\n  gold prose pieces: 2 → 3 (threshold 10; bronze is still in voice)\n  This final now counts at gold weight and toward goldVoiceMinimum.\nRun ghostless build to fold the change into the guide.\n",
+  "written_files": [
+    {
+      "content": "{\n  \"learns\": [\n    {\n      \"slug\": \"2026-01-02-notes\",\n      \"date\": \"2026-01-02\",\n      \"section\": \"notes\",\n      \"origin\": \"ai-first\",\n      \"confirmation\": \"promoted\",\n      \"model\": null,\n      \"tool\": null,\n      \"tier\": \"gold\",\n      \"wordsBefore\": 5,\n      \"wordsAfter\": 5,\n      \"wordsRemoved\": 5,\n      \"wordsAdded\": 5,\n      \"medianSentenceLengthBefore\": 5,\n      \"medianSentenceLengthAfter\": 5,\n      \"contractionsPer1kBefore\": 0.0,\n      \"contractionsPer1kAfter\": 0.0,\n      \"removedWords\": [\n        {\n          \"word\": \"alignment\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"furthermore\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"leverage\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"robust\",\n          \"count\": 1\n        }\n      ],\n      \"addedWords\": [\n        {\n          \"word\": \"i\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"keep\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"note\",\n          \"count\": 1\n        },\n        {\n          \"word\": \"short\",\n          \"count\": 1\n        }\n      ],\n      \"tokenEdits\": 5,\n      \"unchangedTokens\": 0,\n      \"deletions\": 0,\n      \"insertions\": 0,\n      \"replacements\": 5,\n      \"movedTokens\": 0,\n      \"movedSpans\": [],\n      \"editRate\": 1.0,\n      \"editRateDenominator\": 5,\n      \"paragraphsBefore\": 1,\n      \"paragraphsAfter\": 1,\n      \"sentencesBefore\": 1,\n      \"sentencesAfter\": 1,\n      \"structuralChanges\": [],\n      \"structuralChangeCount\": 0\n    }\n  ],\n  \"repeatedRemovals\": {},\n  \"repeatedAdditions\": {}\n}\n",
+      "path": "project/edits-summary.json"
+    },
+    {
+      "content": "# Edit summary\n\nLocal only. Each entry is an AI draft (or earlier draft) next to the writer's final.\n\n## 2026-01-02-notes\n\n- Origin: ai-first\n- Measured as: gold (you promoted it)\n- Section: notes\n- Date: 2026-01-02\n- Words: 5 → 5 (removed 5 tokens, added 5)\n- Edit rate: 1 (5 token edits / 5 aligned positions)\n- Moved: none\n- Structure: none\n- Median sentence length: 5 → 5\n- Contractions per 1k: 0.0 → 0.0\n- Words removed: alignment (1), furthermore (1), leverage (1), robust (1)\n- Words added: i (1), keep (1), note (1), short (1)\n\n## Removed more than once\n\nnone yet\n\n## Added more than once\n\nnone yet\n",
+      "path": "project/edits-summary.md"
+    },
+    {
+      "content": "{\n  \"date\": \"2026-01-02\",\n  \"section\": \"notes\",\n  \"origin\": \"ai-first\",\n  \"provenance\": {\n    \"origin\": \"ai-first\",\n    \"confirmation\": \"promoted\",\n    \"model\": null,\n    \"tool\": null\n  },\n  \"kind\": \"prose\",\n  \"beforeFile\": \"before.md\",\n  \"afterFile\": \"after.md\"\n}\n",
+      "path": "project/gold/2026-01-02-notes/meta.json"
+    }
+  ]
+}

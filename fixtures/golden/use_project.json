@@ -1,0 +1,20 @@
+{
+  "argv": [
+    "use",
+    "{PROJECT}"
+  ],
+  "env": {},
+  "exit_code": 0,
+  "files": {},
+  "name": "use_project",
+  "setup": "sample_from_empty",
+  "stderr": "",
+  "stdin": null,
+  "stdout": "Default project: <TMP>/project\nPrecedence: --project > GHOSTLESS_PROJECT > cwd manifest > defaultProject.\nRun `ghostless locate` from anywhere to confirm which project wins.\n",
+  "written_files": [
+    {
+      "content": "{\n  \"defaultProject\": \"<TMP>/project\"\n}\n",
+      "path": "home/.ghostless/config.json"
+    }
+  ]
+}
