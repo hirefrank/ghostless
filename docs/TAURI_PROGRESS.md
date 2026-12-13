@@ -4,6 +4,8 @@ Living tracker for [docs/TAURI_PLAN.md](TAURI_PLAN.md) across Stage 1 (Rust core
 
 > Note: `editor/` (the Rune desktop editor) is not part of the npm package and requires a Git checkout; both `editor/` and `lib/ghostless/` (the frozen Python oracle) remain untouched in tree during transition, and `editor/` is excluded from the root Cargo workspace.
 
+> **Status (supersedes the transition note above):** milestones 1c and 2c are retired in this retirement PR. The Rust CLI (`crates/cli`) and the Tauri Studio (`src-tauri/`, `crates/studio`, `app/`) are the supported entry points, and the Rune editor (`editor/`) and its CI are removed.
+
 ## Milestone status
 
 | Phase | Scope | Status | Summary |

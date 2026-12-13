@@ -67,7 +67,7 @@ pnpm dlx ghostless@latest install-skills
 
 One-off runs copy the skills so clearing the package-manager cache cannot break them. They do not install a persistent `ghostless` command; use the global install for that.
 
-Build the native Ghostless Writing Studio from this checkout. Run `ghostless-editor` to choose a workspace, or pass `--folder /path/to/writing` to open one directly. The editor discovers a nested `voice/` project and calls `ghostless bridge` for live voice feedback and review. `ghostless edit draft.md` starts an edit session, and `ghostless sessions --open ID` reopens one. [Editor setup and shortcuts](docs/EDITOR.md)
+Build the Ghostless Writing Studio from this checkout: build `app/` with pnpm and then `cargo build -p ghostless-app`. Running `ghostless` with no arguments opens it, or pass `--folder /path/to/writing` to open a workspace directly. The Studio discovers a nested `voice/` project and links the Rust voice core in-process for live voice feedback and review. `ghostless edit draft.md` starts an edit session, and `ghostless sessions --open ID` reopens one. [Studio setup and shortcuts](docs/EDITOR.md)
 See [desktop distribution](docs/CROSS_PLATFORM.md) for platform behavior, updates, and uninstall.
 
 ```bash
@@ -280,7 +280,7 @@ ghostless finish --session <id> --project voice
 ghostless build --project voice
 ```
 
-`start` copies the draft to `before.md` (immutable) and `after.md` (the working copy). It does not open a window. `ghostless edit` does the same capture and opens the desktop editor when that binary is built. `finish` writes a final, learns the pair into `gold/` once, and records an edit receipt with provenance, content hashes, and the measured shift. Repeating `finish` with the same final returns the same receipt; changing it after finish needs a new session. `ghostless sessions` lists them, and `ghostless sessions --open ID` reopens one in the editor. Writing Studio uses this same session format for in-place editing, Split and Unified Compare, and Finish & Learn. [Writing Studio guide](docs/EDITOR.md)
+`start` copies the draft to `before.md` (immutable) and `after.md` (the working copy). It does not open a window. `ghostless edit` does the same capture and opens the desktop Studio (the dual-mode binary from a checkout). `finish` writes a final, learns the pair into `gold/` once, and records an edit receipt with provenance, content hashes, and the measured shift. Repeating `finish` with the same final returns the same receipt; changing it after finish needs a new session. `ghostless sessions` lists them, and `ghostless sessions --open ID` reopens one in the Studio. Writing Studio uses this same session format for in-place editing, Split and Unified Compare, and Finish & Learn. [Writing Studio guide](docs/EDITOR.md)
 
 `learn --before --after` remains available for pairs captured outside a session.
 

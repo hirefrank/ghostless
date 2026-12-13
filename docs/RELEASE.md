@@ -9,7 +9,8 @@ The npm package ships a thin launcher under `bin/`, prebuilt Rust CLI (`ghostles
 - `native/` is listed in `package.json` `"files"` and gitignored except `native/README.md`, so release binaries are never committed to Git.
 - [`.github/workflows/native.yml`](../.github/workflows/native.yml) builds `ghostless-cmd` release binaries for `linux-x64` (`ubuntu-latest`), `darwin-arm64`, and `darwin-x64` (`macos-latest`), stages them into `native/<os>-<arch>/`, runs `npm pack`, and runs `tests/smoke_package.py --tarball ... --require-native` on Linux and macOS to verify the packaged launcher executes the native binary. It uploads artifacts only and does not publish.
 - [`.github/workflows/package.yml`](../.github/workflows/package.yml) continues to smoke-test the default (unstaged) npm artifact on macOS, Windows, and Linux.
-- The desktop editor in `editor/` is not in the tarball: `docs/EDITOR.md` builds it from a checkout ([#35](https://github.com/hirefrank/ghostless/issues/35)).
+- The desktop Studio is not in the npm tarball: it is the dual-mode `ghostless`
+  binary built from a checkout ([`docs/EDITOR.md`](EDITOR.md)).
 
 ### Local native-package smoke test
 
@@ -29,7 +30,7 @@ python3 tests/smoke_package.py --tarball /path/to/ghostless-0.1.0.tgz --require-
 
 ### Release steps
 
-1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `pyproject.toml`, `ghostless.__version__` (`lib/ghostless/__init__.py`), `editor/Cargo.toml`, `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `npm test` fails when the versions it checks disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload.
+1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `pyproject.toml`, `ghostless.__version__` (`lib/ghostless/__init__.py`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `npm test` fails when the versions it checks disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload.
 2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased` (`publish.yml` fails fast if `## Unreleased` still has bullet entries or if the `## vX.Y.Z` section is missing or empty).
 3. Run `npm test`, `python3 tests/smoke_package.py`, and the local staged native smoke test above.
 4. Tag and push when you want the workflow to run:

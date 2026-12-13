@@ -593,7 +593,6 @@ class VersionFileTests(unittest.TestCase):
         self.assertIsInstance(version, str)
         self.assertTrue(version)
         pyproject = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
-        editor_cargo = (ROOT / "editor" / "Cargo.toml").read_text(encoding="utf-8")
         workspace_cargo = (ROOT / "Cargo.toml").read_text(encoding="utf-8")
         tauri_conf = json.loads((ROOT / "src-tauri" / "tauri.conf.json").read_text(encoding="utf-8"))
 
@@ -601,7 +600,6 @@ class VersionFileTests(unittest.TestCase):
         self.assertEqual(__version__, version)
         self.assertIn(f'version = "{version}"', pyproject)
         self.assertIn('name = "ghostless"', pyproject)
-        self.assertEqual(_cargo_package_version(editor_cargo), version)
         self.assertEqual(_cargo_package_version(workspace_cargo, "workspace.package"), version)
         self.assertEqual(tauri_conf["version"], version)
         for skill in ("ghostless-draft", "ghostless-edit", "ghostless-learn"):

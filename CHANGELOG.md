@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Retired the Rune editor and its CI workflow. The Tauri-based Writing Studio is the desktop editor, built from a checkout.
 - Writing Studio opens folders with a sidebar, styled Markdown canvas, reference split, and live Voice Inspector. A nested `voice/` project attaches automatically.
 - Workspace drafts can auto-save, track edit sessions in place, and show external changes with Compare or conflict resolution without discarding unsaved edits.
 - Finish & Learn previews edits, flags placeholders, captures notes and optional checks, and can rebuild the guide or promote an AI-first final.

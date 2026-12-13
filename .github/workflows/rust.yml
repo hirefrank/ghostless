@@ -30,9 +30,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint workspace
         run: cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings
-      - name: Test workspace (goldens + live Python/Rust bridge parity)
+      - name: Test workspace (goldens + parity)
         run: cargo test --workspace --exclude ghostless-app --locked
       - name: Verify Python golden oracle has no drift
         run: python3 scripts/golden/capture.py --check
-      - name: Run headless smoke_editor checks against Rust binary
-        run: python3 scripts/smoke_editor_rust.py --headless-check

@@ -157,14 +157,12 @@ class DocsSyncTests(unittest.TestCase):
         self.assertLessEqual(len(agents.splitlines()), 150)
         self.assertGreaterEqual(len(agents.splitlines()), 80)
         self.assertIn("## Determinism Hierarchy", agents)
-        editor_agents = (ROOT / "editor" / "AGENTS.md").read_text(encoding="utf-8")
         schema = (ROOT / "SCHEMA.md").read_text(encoding="utf-8")
         release = (ROOT / "docs" / "RELEASE.md").read_text(encoding="utf-8")
         for needle in (
             "package.json",
             "pyproject.toml",
             "ghostless.__version__",
-            "editor/Cargo.toml",
             "skills/*/SKILL.md",
         ):
             self.assertIn(needle, release)
@@ -172,7 +170,6 @@ class DocsSyncTests(unittest.TestCase):
         commands = _cli_top_level_commands()
         for name, text in (
             ("AGENTS.md", agents),
-            ("editor/AGENTS.md", editor_agents),
             ("SCHEMA.md", schema),
         ):
             mentioned = set(re.findall(r"`ghostless\s+([a-z][a-z0-9-]*)", text))
@@ -196,7 +193,7 @@ class DocsSyncTests(unittest.TestCase):
         self.assertTrue((ROOT / "scripts" / "check").is_file())
 
 
-_REPO_PREFIXES = ("lib/", "editor/", "tests/", "scripts/", "docs/", "skills/", "bin/", ".github/")
+_REPO_PREFIXES = ("lib/", "tests/", "scripts/", "docs/", "skills/", "bin/", ".github/")
 _ROOT_FILES = {
     "AGENTS.md",
     "SCHEMA.md",
@@ -212,7 +209,7 @@ def _repo_paths(text: str) -> list[str]:
     found: list[str] = []
     raw_tokens = re.findall(r"`([^`\n]+)`", text)
     raw_tokens += re.findall(
-        r"(?:^|(?<=\s))(?:\./)?((?:lib|editor|tests|scripts|docs|skills|bin|\.github)/[A-Za-z0-9_.*+/-]+)",
+        r"(?:^|(?<=\s))(?:\./)?((?:lib|tests|scripts|docs|skills|bin|\.github)/[A-Za-z0-9_.*+/-]+)",
         text,
         flags=re.MULTILINE,
     )

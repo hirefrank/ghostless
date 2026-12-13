@@ -30,7 +30,7 @@ class PackagedDocsTests(unittest.TestCase):
         head = text[:1500].lower()
         self.assertIn("not part of the npm package", head)
         self.assertTrue("checkout" in head or "clone" in head, head)
-        self.assertIn("rust 1.99", head)
+        self.assertIn("cargo build", head)
         self.assertIn("draft", head)
         self.assertIn("ghostless init", head)
 
