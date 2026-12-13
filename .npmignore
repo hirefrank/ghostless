@@ -1,15 +1,7 @@
-__pycache__/
-*.pyc
-*.pyo
-*.egg-info/
-.ruff_cache/
-.mypy_cache/
 .venv/
 .git/
 .github/
 scripts/
-.coverage
-coverage.json
 
 fixtures/contracts/
 fixtures/golden/

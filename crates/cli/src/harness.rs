@@ -887,7 +887,7 @@ fn doctor_with_writer(root: Option<&Path>, stdout: &mut dyn Write) -> Result<i32
             writeln!(stdout, "Suite: none")?;
             writeln!(
                 stdout,
-                "Install: python-wheel (skills require the npm package or a Git checkout)"
+                "Install: standalone binary (skills require the npm package or a Git checkout)"
             )?;
         }
     }
@@ -2031,7 +2031,7 @@ mod tests {
     }
 
     #[test]
-    fn doctor_without_suite_root_reports_python_wheel() {
+    fn doctor_without_suite_root_reports_standalone_install() {
         let _lock = env_lock();
         let guard = EnvGuard::new(HARNESS_ENV_KEYS);
         clear_harness_env(&guard);
@@ -2046,7 +2046,7 @@ mod tests {
         assert_eq!(doctor_with_writer(None, &mut out).unwrap(), 0);
         let text = String::from_utf8(out).unwrap();
         assert!(text.contains("Suite: none"));
-        assert!(text.contains("Install: python-wheel"));
+        assert!(text.contains("Install: standalone binary"));
         assert!(text.contains("Launcher: none"));
         assert!(text.contains("editor: not in this install"));
     }

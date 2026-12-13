@@ -1,14 +1,14 @@
 # Releasing ghostless
 
-v0.1.0 is ready to publish and is not published. npm and PyPI both need the maintainer's credentials. Do not tag a release until you mean to ship it: a `v*` tag runs the npm publish workflow and the desktop release workflow ([`release.yml`](../.github/workflows/release.yml)).
+v0.1.0 is ready to publish and is not published. npm needs the maintainer's credentials. Do not tag a release until you mean to ship it: a `v*` tag runs the npm publish workflow and the desktop release workflow ([`release.yml`](../.github/workflows/release.yml)).
 
 ## npm (supported install — thin native-binary wrapper)
 
-The npm package ships a thin launcher under `bin/`, prebuilt Rust CLI (`ghostless-cmd`) binaries staged under `native/<os>-<arch>/ghostless` (`linux-x64`, `darwin-arm64`, `darwin-x64`), the transition Python engine under `lib/ghostless/`, and agent skills under `skills/`. At runtime `bin/ghostless.cjs` launches the packaged native binary on macOS and Linux with no Python required, falling back to `lib/ghostless/` on unsupported targets or when `GHOSTLESS_ENGINE=python` is set.
+The npm package ships a thin launcher under `bin/`, prebuilt Rust CLI (`ghostless-cmd`) binaries staged under `native/<os>-<arch>/ghostless` (`linux-x64`, `darwin-arm64`, `darwin-x64`), and agent skills under `skills/`. At runtime `bin/ghostless.cjs` launches the packaged native binary on macOS and Linux. There is no interpreter fallback: an unstaged package with no binary on disk prints a one-line error and exits `1`.
 
 - `native/` is listed in `package.json` `"files"` and gitignored except `native/README.md`, so release binaries are never committed to Git.
 - [`.github/workflows/native.yml`](../.github/workflows/native.yml) builds `ghostless-cmd` release binaries for `linux-x64` (`ubuntu-latest`), `darwin-arm64`, and `darwin-x64` (`macos-latest`), stages them into `native/<os>-<arch>/`, runs `npm pack`, and runs `tests/smoke_package.py --tarball ... --require-native` on Linux and macOS to verify the packaged launcher executes the native binary. It uploads artifacts only and does not publish.
-- [`.github/workflows/package.yml`](../.github/workflows/package.yml) continues to smoke-test the default (unstaged) npm artifact on macOS, Windows, and Linux.
+- [`.github/workflows/package.yml`](../.github/workflows/package.yml) continues to smoke-test the default (unstaged) npm artifact on macOS, Windows, and Linux. On macOS and Linux it stages a checkout build when one exists, otherwise it asserts the launcher's missing-binary error; on Windows it validates the tarball only.
 - The desktop Studio is not in the npm tarball: it is the dual-mode `ghostless`
   binary built from a checkout ([`docs/EDITOR.md`](EDITOR.md)).
 
@@ -30,9 +30,9 @@ python3 tests/smoke_package.py --tarball /path/to/ghostless-0.1.0.tgz --require-
 
 ### Release steps
 
-1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `pyproject.toml`, `ghostless.__version__` (`lib/ghostless/__init__.py`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `npm test` fails when the versions it checks disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload.
+1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `crates/cli/tests/version_sync.rs` fails when they disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload.
 2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased` (`publish.yml` fails fast if `## Unreleased` still has bullet entries or if the `## vX.Y.Z` section is missing or empty).
-3. Run `npm test`, `python3 tests/smoke_package.py`, and the local staged native smoke test above.
+3. Run `cargo test --workspace --exclude ghostless-app --locked`, `npm test`, `python3 tests/smoke_package.py`, and the local staged native smoke test above.
 4. Tag and push when you want the workflow to run:
 
    ```bash
@@ -52,10 +52,6 @@ npm publish
 ```
 
 The first publish of a new package cannot use a stage-only token.
-
-## PyPI
-
-`pyproject.toml` builds a wheel of the Python package (`pip install build && python -m build`). The wheel's console script runs the voice commands (`init`, `build`, `judge`, `learn`, `export`). `ghostless doctor` exits 0 on a wheel install and reports `Install: python-wheel`, while skill commands (`install-skills`, `routing`, `reset`) require the npm package or a Git checkout. The npm package includes skills and the supported installer. There is no PyPI publish workflow, so a tag cannot upload a package that was never claimed on PyPI. PyPI wheel distribution is slated for retirement after Step 1 ([docs/TAURI_PLAN.md](TAURI_PLAN.md) §9).
 
 ## Linux home-folder tarball and shared `latest.json`
 

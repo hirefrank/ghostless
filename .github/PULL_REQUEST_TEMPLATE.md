@@ -11,8 +11,8 @@
 ## Local checks
 
 - [ ] `./scripts/check`
-- [ ] `bash tests/run.sh`
-- [ ] `python tests/smoke_package.py`
+- [ ] `cargo test --workspace --exclude ghostless-app --locked`
+- [ ] `python3 tests/smoke_package.py`
 
 ## CHANGELOG
 

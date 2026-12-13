@@ -10,12 +10,11 @@
     "access": "public"
   },
   "scripts": {
-    "test": "node tests/run.cjs"
+    "test": "node --check bin/ghostless.cjs"
   },
   "files": [
     "bin/",
     "native/",
-    "lib/",
     "skills/",
     "docs/",
     "fixtures/",
@@ -25,18 +24,7 @@
     "SCHEMA.md",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md",
-    "pyproject.toml",
-    "!**/*.egg-info",
-    "!**/*.egg-info/**",
-    "!**/__pycache__",
-    "!**/__pycache__/**",
-    "!**/*.pyc",
-    "!**/*.pyo",
-    "!**/.ruff_cache",
-    "!**/.ruff_cache/**",
-    "!**/.mypy_cache",
-    "!**/.mypy_cache/**"
+    "CHANGELOG.md"
   ],
   "engines": {
     "node": ">=18"

@@ -30,7 +30,7 @@ jobs:
         run: cargo fmt --all -- --check
       - name: Lint workspace
         run: cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings
-      - name: Test workspace (goldens + parity)
+      - name: Test workspace (goldens)
         run: cargo test --workspace --exclude ghostless-app --locked
-      - name: Verify Python golden oracle has no drift
-        run: python3 scripts/golden/capture.py --check
+      - name: Test release manifest and native launchers
+        run: python3 -m unittest tests.test_release_manifest tests.test_launcher
