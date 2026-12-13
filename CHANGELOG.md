@@ -8,6 +8,7 @@
 - Workspace drafts can auto-save, track edit sessions in place, and show external changes with Compare or conflict resolution without discarding unsaved edits.
 - Finish & Learn previews edits, flags placeholders, captures notes and optional checks, and can rebuild the guide or promote an AI-first final.
 - Rules & Checks brings voice review into the editor. The Command Palette opens with Cmd/Ctrl+Shift+P.
+- Python 3 is now needed only for release tooling (`scripts/build_release_manifest.py` and the package smoke tests); the CLI and Studio are Rust, and the launchers are Bash and Node.
 
 ## v0.1.0 — 2026-11-23
 

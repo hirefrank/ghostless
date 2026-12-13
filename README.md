@@ -37,7 +37,7 @@ npm i -g ghostless-0.1.0.tgz
 ghostless install-skills
 ```
 
-`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`; on Windows, `%USERPROFILE%\.local\bin\ghostless.cmd`). The launcher reads `~/.ghostless/suite-root` and still runs after a Node upgrade deletes the version-scoped npm bin. If that recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it. A one-off npx or pnpm dlx run does not write one.
+`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`). The launcher reads `~/.ghostless/suite-root` and still runs after a Node upgrade deletes the version-scoped npm bin. If that recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it. A one-off npx or pnpm dlx run does not write one.
 
 npm keeps global packages inside the active Node version. After switching Node versions, run the stable launcher, or reinstall and then `ghostless install-skills --force` when skill paths are reported as not installed by ghostless ([#34](https://github.com/hirefrank/ghostless/issues/34)).
 
@@ -50,7 +50,7 @@ ghostless install-skills
 
 That registry command does not work today. The npm package is the unscoped name `ghostless`. The GitHub repository stays [hirefrank/ghostless](https://github.com/hirefrank/ghostless).
 
-`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. It links on macOS/Linux and copies on Windows, where creating symlinks can require extra privileges.
+`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. It links on macOS and Linux. A one-off npx or pnpm run, and the skills embedded in a standalone binary, are copied instead, because a temporary package or a versioned app path would break a link.
 
 If `ghostless` is not found right after a global install, the npm prefix's `bin` directory is not on `PATH` in that shell — for example `~/.local/bin` when the prefix is `~/.local`. Add it with `export PATH="$HOME/.local/bin:$PATH"` (using your own bin directory), or run `ghostless doctor` once the binary is reachable: it prints the bin directory and the exact export line when it is missing. `doctor` also reports a version-scoped Node install, the stable launcher, and whether the desktop editor is built.
 
@@ -387,7 +387,9 @@ npm test
 cargo test --workspace --exclude ghostless-app --locked
 ```
 
-`npm test` only checks the Node launcher's syntax. The Rust suite covers the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, skill installation into a fake home, the frozen goldens, and the release-manifest and launcher checks. The sample corpus is invented. CI runs the Rust suite on Linux and macOS, plus an installed npm artifact smoke test on macOS, Windows, and Linux.
+`npm test` only checks the Node launcher's syntax. The Rust suite covers the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, skill installation into a fake home, the frozen goldens, and the release-manifest and launcher checks. The Studio frontend in `app/` has its own pnpm typecheck, Vitest, and build steps. The sample corpus is invented. CI runs the Rust suite on Linux and macOS, the Studio build on both, plus an installed npm artifact smoke test on macOS, Windows, and Linux.
+
+Python 3 is needed only for release tooling (`scripts/build_release_manifest.py` and the package smoke tests). The CLI and the Studio are Rust; the launchers are Bash and Node.
 
 Paths, the manifest, and the stats JSON are in [SCHEMA.md](SCHEMA.md).
 

@@ -81,7 +81,7 @@ sessions/<session-id>/
 }
 ```
 
-`ghostless start <draft>` creates the session and copies the draft into both `before.md` and `after.md`. `before.md` is immutable; `snapshot` and `finish` verify its SHA-256. `after.md` is the working copy: the desktop editor autosaves it, and `finish` uses it as the final unless an explicit `final` path is passed. `finish` learns the pair into `gold/` through `learn`, so the session and its learned pair share a name and a diff.
+`ghostless start <draft>` creates the session and copies the draft into both `before.md` and `after.md`. `before.md` is immutable; `snapshot` and `finish` verify its SHA-256. `after.md` is the working copy: the Writing Studio autosaves it, and `finish` uses it as the final unless an explicit `final` path is passed. `finish` learns the pair into `gold/` through `learn`, so the session and its learned pair share a name and a diff.
 
 `origin` is `ai-first` or `writer-first` (the same values as `learn`), and it is only a claim about the first draft. It does not by itself decide whether the final is gold; see [Provenance](#provenance). `sources` are portable references the writer supplies; source files are never copied. `status` is `open` while the writer is still editing and `final` after finish.
 

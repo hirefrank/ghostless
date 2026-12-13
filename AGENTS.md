@@ -21,19 +21,24 @@ judgment a compiler or a test cannot make.
 - `fixtures/golden/*.json` are frozen fixtures captured from the retired Python
   engine; `crates/cli/tests/golden.rs` compares the Rust CLI against them, and
   `crates/cli/tests/ported.txt` lists the cases that must match. They are never
-  regenerated.
-- `skills/*/SKILL.md` are the agent skills. `docs/RELEASE.md` is the release
-  runbook. `CONTRIBUTING.md` is the cold-loaded human checklist.
+  regenerated. `fixtures/contracts/` holds the machine-readable schemas
+  described in `SCHEMA.md`.
+- `skills/*/SKILL.md` are the agent skills and are embedded in the binary.
+  `docs/RELEASE.md` is the release runbook. `docs/EDITOR.md` is the Writing
+  Studio guide. `CONTRIBUTING.md` is the cold-loaded human checklist.
 
 ## Packaging
 
 The npm tarball is the `files` list in `package.json`: `bin/`, `native/`,
 `skills/`, `docs/`, `fixtures/`, and the listed root docs. The Studio
 (`crates/studio/`, `src-tauri/`, `app/`) and `CONTRIBUTING.md` are not in that
-list. Skill commands need the npm package or a checkout. `docs/EDITOR.md` builds
-the Studio from a checkout; it is not part of the npm package.
+list. Skill commands need the npm package, a checkout, or the native binary's
+embedded skills. `docs/EDITOR.md` builds the Studio from a checkout; it is not
+part of the npm package.
 
 ## Verification
+
+Headless workspace (`.github/workflows/rust.yml`):
 
 ```bash
 ./scripts/check
@@ -44,10 +49,22 @@ python3 -m unittest tests.test_release_manifest tests.test_launcher
 python3 tests/smoke_package.py
 ```
 
-Python subprocesses need `PYTHONUTF8=1`. Read and write UTF-8 text with
-`encoding="utf-8"`. The remaining Python scripts (`scripts/build_release_manifest.py`,
-`tests/smoke_package.py`, `tests/test_release_manifest.py`) are release tooling,
-not an engine.
+Studio (`.github/workflows/app.yml`):
+
+```bash
+pnpm --dir app install --frozen-lockfile
+pnpm --dir app run typecheck
+pnpm --dir app run test
+pnpm --dir app run build
+cargo clippy -p ghostless-app --all-targets --locked -- -D warnings
+cargo build -p ghostless-app --locked
+```
+
+Python 3 is needed only for release tooling: `scripts/build_release_manifest.py`,
+`tests/smoke_package.py`, `tests/test_release_manifest.py`, and
+`tests/test_launcher.py`. Python subprocesses need `PYTHONUTF8=1`; read and
+write UTF-8 text with `encoding="utf-8"`. The CLI and the Studio are Rust; the
+launchers are Bash and Node.
 
 ## Change checklists
 

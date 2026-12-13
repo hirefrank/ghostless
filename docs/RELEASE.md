@@ -40,7 +40,7 @@ python3 tests/smoke_package.py --tarball /path/to/ghostless-0.1.0.tgz --require-
    git push origin vX.Y.Z
    ```
 
-   [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) checks that the tag matches `package.json`, reruns the tests, publishes `ghostless` with npm trusted publishing (OIDC, no `NPM_TOKEN`), and then opens the GitHub release from the changelog section. (Wiring the `native.yml` release binaries into `publish.yml` happens during release cutover in Step 2b; do not tag until that wiring is in place if you want prebuilt binaries in the published tarball.)
+   [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) checks that the tag matches `package.json`, reruns `./scripts/check` and the package smoke test, publishes `ghostless` with npm trusted publishing (OIDC, no `NPM_TOKEN`), and then opens the GitHub release from the changelog section. (Wiring the `native.yml` release binaries into `publish.yml` happens during release cutover in Step 2b; do not tag until that wiring is in place if you want prebuilt binaries in the published tarball.)
 
 Trusted publishing has to be turned on once in the npmjs.com UI: package `ghostless`, GitHub user `hirefrank`, repository `ghostless`, workflow `publish.yml`, environment blank. Until that entry exists the publish job fails and nothing is uploaded.
 
