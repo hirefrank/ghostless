@@ -74,6 +74,24 @@ jobs:
             echo "::error::tag ${tag} does not match package.json version ${version}"
             exit 1
           fi
+          if awk '
+            /^## Unreleased( |$)/ { inside = 1; next }
+            inside && /^## / { exit }
+            inside && /^- / { found = 1 }
+            END { exit(found ? 0 : 1) }
+          ' CHANGELOG.md; then
+            echo "::error::CHANGELOG.md still has bullet entries under ## Unreleased; move them into ## ${tag} before tagging"
+            exit 1
+          fi
+          notes="$(awk -v ver="$version" '
+            $0 ~ ("^## v" ver "( |$)") { inside = 1; next }
+            inside && /^## / { exit }
+            inside { print }
+          ' CHANGELOG.md)"
+          if [ -z "$(printf '%s' "$notes" | tr -d '[:space:]')" ]; then
+            echo "::error::CHANGELOG.md is missing a non-empty ## ${tag} section"
+            exit 1
+          fi
           {
             echo "version=${version}"
             echo "tag=${tag}"

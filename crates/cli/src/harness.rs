@@ -309,12 +309,12 @@ pub fn selected_agents(value: &str) -> Result<Vec<String>, CoreError> {
 fn require_suite_root() -> Result<PathBuf, CoreError> {
     let Some(root) = suite_root() else {
         return Err(CoreError::project(
-            "Skill commands need the full npm package or a Git checkout.",
+            "This command needs a Git checkout of ghostless.",
         ));
     };
     if !root.join("skills").is_dir() {
         return Err(CoreError::project(
-            "Skill commands need the full npm package or a Git checkout.",
+            "This command needs a Git checkout of ghostless.",
         ));
     }
     Ok(root)
@@ -887,7 +887,7 @@ fn doctor_with_writer(root: Option<&Path>, stdout: &mut dyn Write) -> Result<i32
             writeln!(stdout, "Suite: none")?;
             writeln!(
                 stdout,
-                "Install: standalone binary (skills require the npm package or a Git checkout)"
+                "Install: standalone binary (skills come from the copy embedded in the binary)"
             )?;
         }
     }

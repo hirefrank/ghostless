@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Static checks for the npm launchers and shell scripts.
+# Static checks for the checkout launcher and shell scripts.
 set -euo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT"
 
-shellcheck bin/ghostless setup scripts/stage_native.sh scripts/build_linux_tarball.sh
-bash -n bin/ghostless setup scripts/stage_native.sh scripts/build_linux_tarball.sh
-node --check bin/ghostless.cjs
+shellcheck bin/ghostless setup scripts/build_linux_tarball.sh
+bash -n bin/ghostless setup scripts/build_linux_tarball.sh

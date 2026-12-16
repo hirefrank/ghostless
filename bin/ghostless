@@ -25,25 +25,12 @@ if [[ -n "${GHOSTLESS_BIN:-}" ]]; then
   exec "$GHOSTLESS_BIN" "$@"
 fi
 
-_os=""
-case "$(uname -s)" in
-  Darwin) _os="darwin" ;;
-  Linux) _os="linux" ;;
-esac
-_arch=""
-case "$(uname -m)" in
-  x86_64|amd64) _arch="x64" ;;
-  arm64|aarch64) _arch="arm64" ;;
-esac
 _native=""
-if [[ -n "$_os" && -n "$_arch" && -f "$ROOT/native/${_os}-${_arch}/ghostless" && -x "$ROOT/native/${_os}-${_arch}/ghostless" ]]; then
-  _native="$ROOT/native/${_os}-${_arch}/ghostless"
-elif [[ -n "$_os" && -f "$ROOT/target/release/ghostless" && -x "$ROOT/target/release/ghostless" ]]; then
+if [[ -f "$ROOT/target/release/ghostless" && -x "$ROOT/target/release/ghostless" ]]; then
   _native="$ROOT/target/release/ghostless"
-elif [[ -n "$_os" && -f "$ROOT/target/debug/ghostless" && -x "$ROOT/target/debug/ghostless" ]]; then
+elif [[ -f "$ROOT/target/debug/ghostless" && -x "$ROOT/target/debug/ghostless" ]]; then
   _native="$ROOT/target/debug/ghostless"
 fi
-unset _os _arch
 if [[ -n "$_native" ]]; then
   exec "$_native" "$@"
 fi

@@ -16,7 +16,5 @@ dist/
 coverage.json
 /voice/
 /target/
-/native/*
-!/native/README.md
 app/node_modules
 app/dist

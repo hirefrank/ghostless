@@ -476,7 +476,7 @@ The session fingerprint includes each held-out before's contents and section, pl
 
 ## Suite data
 
-`~/.ghostless/` (or `GHOSTLESS_HOME`) holds the installer state: `suite-root` for persistent installs, `version`, `config.json`, `last-update-check`, `logs/`. It is not the corpus. A one-off npx/pnpm run copies skills and does not replace `suite-root` with its temporary cache path. `config.json` `{"updateCheck": false}` disables the release check on this machine. `GHOSTLESS_NO_UPDATE=1` and `GHOSTLESS_UPDATE_CHECK=0` do the same.
+`~/.ghostless/` (or `GHOSTLESS_HOME`) holds the installer state: `suite-root` for checkout installs, `version`, `config.json`, `last-update-check`, `logs/`. It is not the corpus. A standalone binary installs its embedded skills and writes no `suite-root`. `config.json` `{"updateCheck": false}` disables the release check on this machine. `GHOSTLESS_NO_UPDATE=1` and `GHOSTLESS_UPDATE_CHECK=0` do the same.
 
 ### Default project
 
