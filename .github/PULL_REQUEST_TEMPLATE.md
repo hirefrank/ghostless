@@ -11,8 +11,11 @@
 ## Local checks
 
 - [ ] `./scripts/check`
-- [ ] `bash tests/run.sh`
-- [ ] `python tests/smoke_package.py`
+- [ ] `cargo fmt --all -- --check`
+- [ ] `cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings`
+- [ ] `cargo test --workspace --exclude ghostless-app --locked`
+- [ ] `pnpm --dir app run typecheck` and `pnpm --dir app run test` (Studio changes)
+- [ ] `python3 tests/smoke_package.py`
 
 ## CHANGELOG
 

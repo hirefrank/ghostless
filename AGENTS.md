@@ -10,57 +10,77 @@ judgment a compiler or a test cannot make.
 
 ## Map
 
-- `lib/ghostless/` is the voice CLI, the schema, and the `ghostless bridge`
-  worker. Project layout and the bridge protocol live in `SCHEMA.md`.
-- `editor/` is the Rune desktop editor. Read `editor/AGENTS.md` before changing
-  its UI, worker, state, or file lifecycle. Do not modify `editor/Cargo.lock`
-  or the pinned `anomalyco/rune` revision in `editor/Cargo.toml` unless asked.
-- `skills/*/SKILL.md` are the agent skills. `docs/RELEASE.md` is the release
-  runbook. `CONTRIBUTING.md` is the cold-loaded human checklist.
+- `crates/core/` is `ghostless-core`, the voice engine. It must never depend on
+  `tauri` or `clap`; `crates/cli/tests/boundary.rs` enforces that.
+- `crates/cli/` is `ghostless-cmd`: the `clap` CLI, formatters, and the
+  `ghostless bridge` worker. Project layout and the bridge protocol live in
+  `SCHEMA.md`.
+- `crates/studio/` is `ghostless-studio`, the headless Studio backend.
+  `src-tauri/` is the dual-mode `ghostless` binary and Tauri v2 shell; `app/` is
+  its TypeScript frontend.
+- `fixtures/golden/*.json` are frozen fixtures captured from the retired Python
+  engine; `crates/cli/tests/golden.rs` compares the Rust CLI against them, and
+  `crates/cli/tests/ported.txt` lists the cases that must match. They are never
+  regenerated. `fixtures/contracts/` holds the machine-readable schemas
+  described in `SCHEMA.md`.
+- `skills/*/SKILL.md` are the agent skills and are embedded in the binary.
+  `docs/RELEASE.md` is the release runbook. `docs/EDITOR.md` is the Writing
+  Studio guide. `CONTRIBUTING.md` is the cold-loaded human checklist.
 
 ## Packaging
 
-The npm tarball is the `files` list in `package.json`: `bin/`, `lib/`,
-`skills/`, `docs/`, `fixtures/`, and the listed root docs. `editor/` and
-`CONTRIBUTING.md` are not in that list. The PyPI wheel, built from
-`pyproject.toml`, ships the Python package and its console script. Skill
-commands need the npm package or a checkout. `docs/EDITOR.md` builds the
-editor from a checkout; it is not part of the npm package.
+The npm tarball is the `files` list in `package.json`: `bin/`, `native/`,
+`skills/`, `docs/`, `fixtures/`, and the listed root docs. The Studio
+(`crates/studio/`, `src-tauri/`, `app/`) and `CONTRIBUTING.md` are not in that
+list. Skill commands need the npm package, a checkout, or the native binary's
+embedded skills. `docs/EDITOR.md` builds the Studio from a checkout; it is not
+part of the npm package.
 
 ## Verification
 
+Headless workspace (`.github/workflows/rust.yml`):
+
 ```bash
 ./scripts/check
-cargo fmt --manifest-path editor/Cargo.toml -- --check
-cargo clippy --manifest-path editor/Cargo.toml --all-targets --locked -- -D warnings
-cargo test --manifest-path editor/Cargo.toml --locked
+cargo fmt --all -- --check
+cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings
+cargo test --workspace --exclude ghostless-app --locked
+python3 -m unittest tests.test_release_manifest tests.test_launcher
 python3 tests/smoke_package.py
-python3 tests/smoke_editor.py
 ```
 
-Python subprocesses need `PYTHONUTF8=1`. Read and write UTF-8 text with
-`encoding="utf-8"`. `tests/test_architecture.py` requires zero in-function
-imports in `lib/ghostless/`, a clean module DAG, one shared helper for each
-job, zero `# type: ignore` comments, and `atomic_write_text` /
-`atomic_write_json`.
+Studio (`.github/workflows/app.yml`):
+
+```bash
+pnpm --dir app install --frozen-lockfile
+pnpm --dir app run typecheck
+pnpm --dir app run test
+pnpm --dir app run build
+cargo clippy -p ghostless-app --all-targets --locked -- -D warnings
+cargo build -p ghostless-app --locked
+```
+
+Python 3 is needed only for release tooling: `scripts/build_release_manifest.py`,
+`tests/smoke_package.py`, `tests/test_release_manifest.py`, and
+`tests/test_launcher.py`. Python subprocesses need `PYTHONUTF8=1`; read and
+write UTF-8 text with `encoding="utf-8"`. The CLI and the Studio are Rust; the
+launchers are Bash and Node.
 
 ## Change checklists
 
-New CLI command: add the subparser in `lib/ghostless/cli.py`, the README
-command block, and any skill that should invoke it. `tests/test_docs_sync.py`
-fails when a command is missing from that block.
+New CLI command: add the subparser and dispatch in `crates/cli/`, the README
+command block, and any skill that should invoke it.
 
-New schema field: update the TypedDict in `lib/ghostless/schema.py`, the
-reader and writer, and the matching section of `SCHEMA.md`.
+New schema field: update `crates/core/src/schema.rs`, the reader and writer, and
+the matching section of `SCHEMA.md`.
 
-New bridge method: add a `match` arm in `lib/ghostless/bridge.py`, the result
-type in `lib/ghostless/schema.py`, and the method list in `SCHEMA.md`. Wire
-the editor client only when the desktop UI calls it.
+New bridge method: add a `match` arm in `crates/cli/src/bridge.rs`, the result
+type in `crates/core/src/schema.rs`, and the method list in `SCHEMA.md`. Wire
+the Studio client only when the desktop UI calls it.
 
 Version bump: change `package.json`, `Cargo.toml` (`[workspace.package]`),
-`pyproject.toml`, `ghostless.__version__` in `lib/ghostless/__init__.py`,
-`editor/Cargo.toml`, `src-tauri/tauri.conf.json`, and `metadata.version` in
-`skills/*/SKILL.md` together. `tests/test_project.py` compares them. Follow
+`src-tauri/tauri.conf.json`, and `metadata.version` in `skills/*/SKILL.md`
+together. `crates/cli/tests/version_sync.rs` compares them. Follow
 `docs/RELEASE.md` for the changelog and the tag.
 
 ## State invariants
@@ -73,7 +93,7 @@ A decision's precedence is `rejected`, then `retired`, then `confirmed`. A
 rejected rule or check stays rejected when a later edit or rebuild would
 otherwise confirm it.
 
-One open editor tab owns a `(voice_project, session_id)` pair. Opening that
+One open Studio tab owns a `(voice_project, session_id)` pair. Opening that
 session again focuses the existing tab. One tab owns a writable `mirror_path`;
 a linked file already open in another tab stays a session-local copy.
 

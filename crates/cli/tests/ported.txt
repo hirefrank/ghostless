@@ -1,6 +1,7 @@
 # Explicit list of golden cases ported to Rust and verified byte-for-byte.
-# Every fixtures/golden/*.json not listed here is counted as skipped by
-# crates/cli/tests/golden.rs.
+# fixtures/golden/*.json are frozen fixtures captured from the retired Python
+# engine; they are never regenerated. Every fixtures/golden/*.json not listed
+# here is counted as skipped by crates/cli/tests/golden.rs.
 bridge_build
 bridge_checks_list
 bridge_judge_text

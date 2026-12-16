@@ -1,6 +1,5 @@
 #!/usr/bin/env node
-// Cross-platform npm entry point. Prefers the Rust binary when available,
-// falling back to the Python voice engine during the transition.
+// Cross-platform npm entry point for the native ghostless binary.
 const { spawnSync } = require('node:child_process');
 const fs = require('node:fs');
 const path = require('node:path');
@@ -46,65 +45,31 @@ function resolveNativeBinary() {
   return null;
 }
 
-if (process.env.GHOSTLESS_ENGINE !== 'python') {
-  const resolved = resolveNativeBinary();
-  if (resolved) {
-    if (resolved.explicit && (resolved.bin.includes('/') || resolved.bin.includes(path.sep))) {
-      if (!isExecutableFile(resolved.bin)) {
-        console.error(`ghostless: GHOSTLESS_BIN is not an executable file: ${resolved.bin}`);
-        process.exit(1);
-      }
-    }
-    const child = spawnSync(resolved.bin, process.argv.slice(2), {
-      env: baseEnv,
-      stdio: 'inherit',
-    });
-    if (child.error) {
-      console.error(`ghostless: could not start native binary: ${child.error.message}`);
-      process.exit(1);
-    }
-    if (child.signal) {
-      console.error(`ghostless: native binary stopped on signal ${child.signal}`);
-      process.exit(1);
-    }
-    process.exit(child.status ?? 1);
+const resolved = resolveNativeBinary();
+if (!resolved) {
+  console.error(
+    "ghostless: no native binary found; build one with 'cargo build --release -p ghostless-cmd' or install a release.",
+  );
+  process.exit(1);
+}
+
+if (resolved.explicit && (resolved.bin.includes('/') || resolved.bin.includes(path.sep))) {
+  if (!isExecutableFile(resolved.bin)) {
+    console.error(`ghostless: GHOSTLESS_BIN is not an executable file: ${resolved.bin}`);
+    process.exit(1);
   }
 }
 
-const env = {
-  ...baseEnv,
-  PYTHONUTF8: '1',
-  PYTHONIOENCODING: 'utf-8',
-  PYTHONPATH: [path.join(root, 'lib'), process.env.PYTHONPATH].filter(Boolean).join(path.delimiter),
-};
-
-const candidates = process.env.GHOSTLESS_PYTHON
-  ? [[process.env.GHOSTLESS_PYTHON, []]]
-  : process.platform === 'win32'
-    ? [['py', ['-3']], ['python', []], ['python3', []]]
-    : [['python3', []], ['python', []]];
-
-for (const [program, prefix] of candidates) {
-  const probe = spawnSync(program, [...prefix, '-c', 'import sys; sys.exit(sys.version_info < (3, 11))'], {
-    env,
-    stdio: 'ignore',
-  });
-  if (probe.error || probe.status !== 0) continue;
-
-  const child = spawnSync(program, [...prefix, '-m', 'ghostless', ...process.argv.slice(2)], {
-    env,
-    stdio: 'inherit',
-  });
-  if (child.error) {
-    console.error(`ghostless: could not start Python: ${child.error.message}`);
-    process.exit(1);
-  }
-  if (child.signal) {
-    console.error(`ghostless: Python stopped on signal ${child.signal}`);
-    process.exit(1);
-  }
-  process.exit(child.status ?? 1);
+const child = spawnSync(resolved.bin, process.argv.slice(2), {
+  env: baseEnv,
+  stdio: 'inherit',
+});
+if (child.error) {
+  console.error(`ghostless: could not start native binary: ${child.error.message}`);
+  process.exit(1);
 }
-
-console.error('ghostless: Python 3.11 or newer is required. Set GHOSTLESS_PYTHON to its executable path.');
-process.exit(1);
+if (child.signal) {
+  console.error(`ghostless: native binary stopped on signal ${child.signal}`);
+  process.exit(1);
+}
+process.exit(child.status ?? 1);

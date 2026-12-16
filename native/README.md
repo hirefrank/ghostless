@@ -22,4 +22,5 @@ packed tarball on Linux and macOS.
 
 At runtime, `bin/ghostless.cjs` and `bin/ghostless` check
 `native/<os>-<arch>/ghostless` automatically before falling back to a local
-Cargo checkout build or the transition Python engine (`GHOSTLESS_ENGINE=python`).
+Cargo checkout build. There is no interpreter fallback: with no binary they
+print a one-line error and exit `1`.

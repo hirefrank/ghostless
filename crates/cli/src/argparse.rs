@@ -1,8 +1,8 @@
 //! Python `argparse`-compatible usage, help, and error rendering driven from
 //! the `clap::Command` tree.
 //!
-//! Targets the normalised modern CPython `argparse` output pinned in
-//! `scripts/golden/capture.py` (80-column layout, unquoted choice lists, and
+//! Targets the normalised modern CPython `argparse` output frozen in the
+//! committed goldens (80-column layout, unquoted choice lists, and
 //! `{choices} ...` kept on one usage line).
 
 use std::any::TypeId;

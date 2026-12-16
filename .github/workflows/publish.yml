@@ -67,9 +67,6 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
-      - name: Install pinned dev tools
-        run: python -m pip install ".[dev]"
-
       - name: Run checks
         run: ./scripts/check
 

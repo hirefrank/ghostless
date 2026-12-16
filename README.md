@@ -12,20 +12,20 @@ It works with any harness that loads [Agent Skills](https://agentskills.io): Cla
 
 ## Install
 
-Node 18+ and Python 3.11+ are required when no native binary is present. The launchers (`bin/ghostless` on POSIX and `bin/ghostless.cjs` for npm) prefer a native Rust `ghostless` binary when one is available and fall back to the Python voice engine during the transition. Commands run on macOS, Windows, and Linux without Bash.
+The launchers (`bin/ghostless` on POSIX and `bin/ghostless.cjs` for npm) run a native Rust `ghostless` binary. There is no interpreter fallback: when no binary is found they print a one-line error and exit `1`. Prebuilt binaries ship for macOS and Linux; Windows is not a supported target.
 
-Launcher resolution order (unless `GHOSTLESS_ENGINE=python` is set to force the Python fallback):
+Launcher resolution order:
 
 1. `GHOSTLESS_BIN` environment variable override
 2. Packaged native binary at `native/<os>-<arch>/ghostless` inside the package (`os` in `darwin|linux`, `arch` in `x64|arm64`)
 3. Checkout build at `target/release/ghostless`, then `target/debug/ghostless`
-4. Existing Python 3.11+ engine (`GHOSTLESS_PYTHON` override, or `python3` / `python`)
 
-v0.1 is not published to npm yet, so `npm i -g ghostless@latest` returns a registry 404. Publishing needs the maintainer's credentials; the workflows and `pyproject.toml` are in place ([docs/RELEASE.md](docs/RELEASE.md)). Install from a checkout:
+v0.1 is not published to npm yet, so `npm i -g ghostless@latest` returns a registry 404. Publishing needs the maintainer's credentials; the workflows are in place ([docs/RELEASE.md](docs/RELEASE.md)). Install from a checkout:
 
 ```bash
 git clone https://github.com/hirefrank/ghostless.git
 cd ghostless
+cargo build --locked --release -p ghostless-cmd
 npm i -g .
 ghostless install-skills
 ```
@@ -33,12 +33,13 @@ ghostless install-skills
 A global install from a checkout is a link, not a copy. npm points `node_modules/ghostless` at the checkout, so `git switch`, a rebase, or an uncommitted edit changes the installed CLI, and `ghostless --version` reports the package version rather than the commit. For a frozen snapshot, pack the checkout and install the tarball:
 
 ```bash
+./scripts/stage_native.sh --build
 npm pack
 npm i -g ghostless-0.1.0.tgz
 ghostless install-skills
 ```
 
-`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`; on Windows, `%USERPROFILE%\.local\bin\ghostless.cmd`). The launcher reads `~/.ghostless/suite-root` and still runs after a Node upgrade deletes the version-scoped npm bin. If that recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it. A one-off npx or pnpm dlx run does not write one.
+`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`). The launcher reads `~/.ghostless/suite-root` and still runs after a Node upgrade deletes the version-scoped npm bin. If that recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it. A one-off npx or pnpm dlx run does not write one.
 
 npm keeps global packages inside the active Node version. After switching Node versions, run the stable launcher, or reinstall and then `ghostless install-skills --force` when skill paths are reported as not installed by ghostless ([#34](https://github.com/hirefrank/ghostless/issues/34)).
 
@@ -51,7 +52,7 @@ ghostless install-skills
 
 That registry command does not work today. The npm package is the unscoped name `ghostless`. The GitHub repository stays [hirefrank/ghostless](https://github.com/hirefrank/ghostless).
 
-`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. It links on macOS/Linux and copies on Windows, where creating symlinks can require extra privileges.
+`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. It links on macOS and Linux. A one-off npx or pnpm run, and the skills embedded in a standalone binary, are copied instead, because a temporary package or a versioned app path would break a link.
 
 If `ghostless` is not found right after a global install, the npm prefix's `bin` directory is not on `PATH` in that shell — for example `~/.local/bin` when the prefix is `~/.local`. Add it with `export PATH="$HOME/.local/bin:$PATH"` (using your own bin directory), or run `ghostless doctor` once the binary is reachable: it prints the bin directory and the exact export line when it is missing. `doctor` also reports a version-scoped Node install, the stable launcher, and whether the desktop editor is built.
 
@@ -67,7 +68,7 @@ pnpm dlx ghostless@latest install-skills
 
 One-off runs copy the skills so clearing the package-manager cache cannot break them. They do not install a persistent `ghostless` command; use the global install for that.
 
-Build the native Ghostless Writing Studio from this checkout. Run `ghostless-editor` to choose a workspace, or pass `--folder /path/to/writing` to open one directly. The editor discovers a nested `voice/` project and calls `ghostless bridge` for live voice feedback and review. `ghostless edit draft.md` starts an edit session, and `ghostless sessions --open ID` reopens one. [Editor setup and shortcuts](docs/EDITOR.md)
+Build the Ghostless Writing Studio from this checkout: build `app/` with pnpm and then `cargo build -p ghostless-app`. Running `ghostless` with no arguments opens it, or pass `--folder /path/to/writing` to open a workspace directly. The Studio discovers a nested `voice/` project and links the Rust voice core in-process for live voice feedback and review. `ghostless edit draft.md` starts an edit session, and `ghostless sessions --open ID` reopens one. [Studio setup and shortcuts](docs/EDITOR.md)
 See [desktop distribution](docs/CROSS_PLATFORM.md) for platform behavior, updates, and uninstall.
 
 ```bash
@@ -280,7 +281,7 @@ ghostless finish --session <id> --project voice
 ghostless build --project voice
 ```
 
-`start` copies the draft to `before.md` (immutable) and `after.md` (the working copy). It does not open a window. `ghostless edit` does the same capture and opens the desktop editor when that binary is built. `finish` writes a final, learns the pair into `gold/` once, and records an edit receipt with provenance, content hashes, and the measured shift. Repeating `finish` with the same final returns the same receipt; changing it after finish needs a new session. `ghostless sessions` lists them, and `ghostless sessions --open ID` reopens one in the editor. Writing Studio uses this same session format for in-place editing, Split and Unified Compare, and Finish & Learn. [Writing Studio guide](docs/EDITOR.md)
+`start` copies the draft to `before.md` (immutable) and `after.md` (the working copy). It does not open a window. `ghostless edit` does the same capture and opens the desktop Studio (the dual-mode binary from a checkout). `finish` writes a final, learns the pair into `gold/` once, and records an edit receipt with provenance, content hashes, and the measured shift. Repeating `finish` with the same final returns the same receipt; changing it after finish needs a new session. `ghostless sessions` lists them, and `ghostless sessions --open ID` reopens one in the Studio. Writing Studio uses this same session format for in-place editing, Split and Unified Compare, and Finish & Learn. [Writing Studio guide](docs/EDITOR.md)
 
 `learn --before --after` remains available for pairs captured outside a session.
 
@@ -385,9 +386,12 @@ On a newer release, the CLI prints an update notice. Run `ghostless update` to r
 
 ```bash
 npm test
+cargo test --workspace --exclude ghostless-app --locked
 ```
 
-Tests cover the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, and skill installation into a fake home. The sample corpus is invented. CI runs the Python suite on 3.11, 3.12, and 3.13, plus an installed npm artifact smoke test on macOS, Windows, and Linux.
+`npm test` only checks the Node launcher's syntax. The Rust suite covers the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, skill installation into a fake home, the frozen goldens, and the release-manifest and launcher checks. The Studio frontend in `app/` has its own pnpm typecheck, Vitest, and build steps. The sample corpus is invented. CI runs the Rust suite on Linux and macOS, the Studio build on both, plus an installed npm artifact smoke test on macOS, Windows, and Linux.
+
+Python 3 is needed only for release tooling (`scripts/build_release_manifest.py` and the package smoke tests). The CLI and the Studio are Rust; the launchers are Bash and Node.
 
 Paths, the manifest, and the stats JSON are in [SCHEMA.md](SCHEMA.md).
 

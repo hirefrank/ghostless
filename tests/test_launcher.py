@@ -1,4 +1,4 @@
-"""Tests for bin/ghostless (Bash) and bin/ghostless.cjs (Node) engine resolution."""
+"""Tests for native-binary resolution in bin/ghostless (Bash) and bin/ghostless.cjs (Node)."""
 
 from __future__ import annotations
 
@@ -64,24 +64,14 @@ def _make_fake_suite(base: Path) -> Path:
         dst = suite / "bin" / name
         shutil.copy2(ROOT / "bin" / name, dst)
         dst.chmod(0o755)
-    pkg = suite / "lib" / "ghostless"
-    pkg.mkdir(parents=True)
-    (pkg / "__init__.py").write_text("", encoding="utf-8")
-    (pkg / "__main__.py").write_text(
-        "import json, os, sys\n"
-        'print(json.dumps({"engine": "python", "suite": os.environ.get("GHOSTLESS_SUITE"), '
-        '"launcher": os.environ.get("GHOSTLESS_LAUNCHER"), "args": sys.argv[1:]}))\n',
-        encoding="utf-8",
-    )
     return suite
 
 
 def _clean_env(**extra: str) -> dict[str, str]:
     env = os.environ.copy()
-    for key in ("GHOSTLESS_BIN", "GHOSTLESS_ENGINE", "GHOSTLESS_SUITE", "GHOSTLESS_LAUNCHER"):
+    for key in ("GHOSTLESS_BIN", "GHOSTLESS_SUITE", "GHOSTLESS_LAUNCHER"):
         env.pop(key, None)
     env["GHOSTLESS_NO_UPDATE"] = "1"
-    env["GHOSTLESS_PYTHON"] = sys.executable
     env.update(extra)
     return env
 
@@ -108,7 +98,7 @@ def _run_launcher(
 
 
 class LauncherResolutionTests(unittest.TestCase):
-    def test_resolution_precedence_and_python_fallback(self) -> None:
+    def test_resolution_precedence_and_missing_binary_error(self) -> None:
         tag = _platform_tag()
         if tag is None:
             self.skipTest("Native binary resolution is macOS/Linux x64/arm64 only")
@@ -154,44 +144,19 @@ class LauncherResolutionTests(unittest.TestCase):
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(json.loads(res.stdout)["engine"], "release")
 
-                # 4. target/debug/ghostless wins over Python fallback.
+                # 4. target/debug/ghostless is the last candidate.
                 release_bin.unlink()
                 res = _run_launcher(suite, prefix, ["probe"], env=_clean_env())
                 self.assertEqual(res.returncode, 0, res.stderr)
                 self.assertEqual(json.loads(res.stdout)["engine"], "debug")
 
-                # 5. Python fallback runs when no native binary exists.
+                # 5. With no native binary, fail with one clear line instead of falling back.
                 debug_bin.unlink()
                 res = _run_launcher(suite, prefix, ["probe"], env=_clean_env())
-                self.assertEqual(res.returncode, 0, res.stderr)
-                payload = json.loads(res.stdout)
-                self.assertEqual(payload["engine"], "python")
-                self.assertEqual(payload["suite"], str(suite.resolve()))
-                self.assertEqual(payload["launcher"], expected_launcher)
-
-    def test_engine_python_forces_python_over_all_native_candidates(self) -> None:
-        tag = _platform_tag()
-        if tag is None:
-            self.skipTest("Native binary resolution is macOS/Linux x64/arm64 only")
-
-        for label, prefix, _ in _launchers_for_host():
-            with self.subTest(launcher=label), tempfile.TemporaryDirectory() as tmp:
-                base = Path(tmp)
-                suite = _make_fake_suite(base)
-                override_bin = base / "override" / "ghostless"
-                _write_stub(override_bin, "override")
-                _write_stub(suite / "native" / tag / "ghostless", "packaged")
-                _write_stub(suite / "target" / "release" / "ghostless", "release")
-                _write_stub(suite / "target" / "debug" / "ghostless", "debug")
-
-                res = _run_launcher(
-                    suite,
-                    prefix,
-                    ["probe"],
-                    env=_clean_env(GHOSTLESS_ENGINE="python", GHOSTLESS_BIN=str(override_bin)),
-                )
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(json.loads(res.stdout)["engine"], "python")
+                self.assertEqual(res.returncode, 1)
+                self.assertEqual(res.stdout, "")
+                self.assertIn("ghostless: no native binary found", res.stderr)
+                self.assertEqual(len(res.stderr.strip().splitlines()), 1)
 
     def test_non_executable_native_candidates_are_skipped(self) -> None:
         tag = _platform_tag()
@@ -214,8 +179,8 @@ class LauncherResolutionTests(unittest.TestCase):
 
                 debug_bin.chmod(0o644)
                 res = _run_launcher(suite, prefix, ["probe"], env=_clean_env())
-                self.assertEqual(res.returncode, 0, res.stderr)
-                self.assertEqual(json.loads(res.stdout)["engine"], "python")
+                self.assertEqual(res.returncode, 1)
+                self.assertIn("ghostless: no native binary found", res.stderr)
 
     def test_invalid_ghostless_bin_fails_without_fallback(self) -> None:
         if os.name == "nt":
@@ -290,28 +255,18 @@ class LauncherResolutionTests(unittest.TestCase):
             self.assertEqual(payload["engine"], "packaged")
             self.assertEqual(payload["suite"], str(suite.resolve()))
 
-    def test_checkout_launchers_exercise_python_and_rust_when_built(self) -> None:
+    def test_checkout_launchers_run_a_built_binary_when_available(self) -> None:
         rust_bin = _checkout_rust_bin()
+        if rust_bin is None:
+            self.skipTest("No target/{release,debug}/ghostless build in this checkout")
         for label, prefix, _ in _launchers_for_host():
-            with self.subTest(launcher=label, engine="python"):
-                py_env = _clean_env(GHOSTLESS_ENGINE="python")
-                ver = _run_launcher(ROOT, prefix, ["--version"], env=py_env)
+            with self.subTest(launcher=label):
+                ver = _run_launcher(ROOT, prefix, ["--version"], env=_clean_env())
                 self.assertEqual(ver.returncode, 0, ver.stderr)
                 self.assertIn("ghostless 0.1.0", ver.stdout)
-                which = _run_launcher(ROOT, prefix, ["which"], env=py_env)
+                which = _run_launcher(ROOT, prefix, ["which"], env=_clean_env())
                 self.assertEqual(which.returncode, 0, which.stderr)
                 self.assertIn(f"suite={ROOT.resolve()}", which.stdout)
-
-            if rust_bin is not None:
-                with self.subTest(launcher=label, engine="rust"):
-                    # Point GHOSTLESS_PYTHON at a nonexistent path so a fallback would fail.
-                    rust_env = _clean_env(GHOSTLESS_PYTHON="/nonexistent-ghostless-python")
-                    ver = _run_launcher(ROOT, prefix, ["--version"], env=rust_env)
-                    self.assertEqual(ver.returncode, 0, ver.stderr)
-                    self.assertIn("ghostless 0.1.0", ver.stdout)
-                    which = _run_launcher(ROOT, prefix, ["which"], env=rust_env)
-                    self.assertEqual(which.returncode, 0, which.stderr)
-                    self.assertIn(f"suite={ROOT.resolve()}", which.stdout)
 
 
 if __name__ == "__main__":

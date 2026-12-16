@@ -81,7 +81,7 @@ sessions/<session-id>/
 }
 ```
 
-`ghostless start <draft>` creates the session and copies the draft into both `before.md` and `after.md`. `before.md` is immutable; `snapshot` and `finish` verify its SHA-256. `after.md` is the working copy: the desktop editor autosaves it, and `finish` uses it as the final unless an explicit `final` path is passed. `finish` learns the pair into `gold/` through `learn`, so the session and its learned pair share a name and a diff.
+`ghostless start <draft>` creates the session and copies the draft into both `before.md` and `after.md`. `before.md` is immutable; `snapshot` and `finish` verify its SHA-256. `after.md` is the working copy: the Writing Studio autosaves it, and `finish` uses it as the final unless an explicit `final` path is passed. `finish` learns the pair into `gold/` through `learn`, so the session and its learned pair share a name and a diff.
 
 `origin` is `ai-first` or `writer-first` (the same values as `learn`), and it is only a claim about the first draft. It does not by itself decide whether the final is gold; see [Provenance](#provenance). `sources` are portable references the writer supplies; source files are never copied. `status` is `open` while the writer is still editing and `final` after finish.
 
@@ -496,7 +496,7 @@ That writes `defaultProject` into `~/.ghostless/config.json`, keeping every othe
 
 `ghostless locate` and `ghostless doctor` print which source won, e.g. `Project: /Users/frank/voice (via defaultProject)`. A `defaultProject` that no longer points at a ghostless project fails loudly and names the fix (`ghostless use` at the right directory) instead of silently falling through.
 
-Skill links, from `lib/ghostless/harness.py`:
+Skill links, from `crates/cli/src/harness.rs`:
 
 | Harness | Skills directory |
 | --- | --- |
@@ -513,7 +513,7 @@ Detection is the harness home directory, plus a `muse` binary for Muse. `auto` f
 
 ## ghostless bridge
 
-`ghostless bridge` reads one UTF-8 JSON object per line and writes one UTF-8 JSON object per line. `NaN` and `Infinity` are rejected. A request is `{"id","method","params"}`. A success is `{"id","ok":true,"result"}`. A failure is `{"id","ok":false,"error"}` and echoes `id` when the line parsed. Types live in `lib/ghostless/schema.py`; dispatch lives in `lib/ghostless/bridge.py`.
+`ghostless bridge` reads one UTF-8 JSON object per line and writes one UTF-8 JSON object per line. `NaN` and `Infinity` are rejected. A request is `{"id","method","params"}`. A success is `{"id","ok":true,"result"}`. A failure is `{"id","ok":false,"error"}` and echoes `id` when the line parsed. Types live in `crates/core/src/schema.rs`; dispatch lives in `crates/cli/src/bridge.rs`.
 
 The long-lived worker caches `voice-stats.json` by mtime for `judge_text`. A one-shot `handle_request` does not keep that cache. `build` drops the cache and rebuilds. `ProjectError`, `OSError`, and `ValueError` become `ok: false`. A missing stats file is still `ok: true` with `needsBuild: true`.
 

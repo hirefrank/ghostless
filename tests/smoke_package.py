@@ -1,4 +1,4 @@
-"""Install the packed npm artifact and exercise its installed CLI, offline."""
+"""Install the packed npm artifact and exercise its installed native CLI, offline."""
 
 from __future__ import annotations
 
@@ -99,16 +99,12 @@ def _inspect_tarball(archive: Path, tag: str | None) -> bool:
                         )
 
     required = {
+        "bin/ghostless",
         "bin/ghostless.cjs",
         "fixtures/sample-voice/manifest.json",
         "fixtures/sample-voice/README.md",
-        "lib/ghostless/build.py",
-        "lib/ghostless/cli.py",
-        "lib/ghostless/harness.py",
-        "lib/ghostless/io.py",
-        "lib/ghostless/schema.py",
-        "lib/ghostless/sessions.py",
         "native/README.md",
+        "setup",
         "skills/ghostless-draft/SKILL.md",
     }
     if not required.issubset(files):
@@ -116,12 +112,7 @@ def _inspect_tarball(archive: Path, tag: str | None) -> bool:
     forbidden = sorted(
         path
         for path in files
-        if path.startswith(("tests/", "scripts/", ".github/", "fixtures/contracts/", "editor/", "tla/"))
-        or ".egg-info" in path
-        or "__pycache__" in path
-        or ".ruff_cache" in path
-        or ".mypy_cache" in path
-        or path.endswith((".pyc", ".pyo"))
+        if path.startswith(("tests/", "scripts/", ".github/", "fixtures/contracts/", "editor/"))
     )
     if forbidden:
         raise RuntimeError(f"Packed forbidden build/cache/test files: {forbidden}")
@@ -253,63 +244,33 @@ def main(argv: list[str] | None = None) -> int:
             raise RuntimeError(f"npm did not install the CLI: {executable}")
 
         clean_env = os.environ.copy()
-        for key in ("GHOSTLESS_BIN", "GHOSTLESS_ENGINE"):
-            clean_env.pop(key, None)
-
-        python_env = clean_env.copy()
-        python_env["GHOSTLESS_PYTHON"] = sys.executable
-
-        no_python_env = clean_env.copy()
-        no_python_env["GHOSTLESS_PYTHON"] = "/nonexistent-ghostless-python"
-        no_python_env["GHOSTLESS_NO_UPDATE"] = "1"
+        clean_env.pop("GHOSTLESS_BIN", None)
+        clean_env["GHOSTLESS_NO_UPDATE"] = "1"
 
         installed_pkg = prefix / "lib" / "node_modules" / "ghostless"
         exercised: list[str] = []
 
         if bundled_native and tag is not None:
-            # 1. Tarball already bundles native/<os>-<arch>/ghostless: prove the installed
-            #    launcher picks it automatically without Python or GHOSTLESS_BIN.
+            # 1. The tarball bundles native/<os>-<arch>/ghostless: prove the installed
+            #    launcher picks it automatically without GHOSTLESS_BIN.
             native_target = installed_pkg / "native" / tag / "ghostless"
             if not native_target.is_file() or not os.access(native_target, os.X_OK):
                 raise RuntimeError(f"Bundled native binary missing or not executable after install: {native_target}")
 
-            _run_cli_smoke(executable, base / "bundled-native-run", no_python_env)
+            _run_cli_smoke(executable, base / "bundled-native-run", clean_env)
 
-            override_env = no_python_env.copy()
+            override_env = clean_env.copy()
             override_env["GHOSTLESS_BIN"] = str(native_target)
             override_ver = run([str(executable), "--version"], cwd=base, env=override_env)
             if "ghostless 0.1.0" not in override_ver:
                 raise RuntimeError(f"GHOSTLESS_BIN version mismatch: {override_ver!r}")
             exercised.append("bundled-native")
-
-            # 2. Confirm GHOSTLESS_ENGINE=python bypasses the bundled native binary.
-            forced_bad_py_env = no_python_env.copy()
-            forced_bad_py_env["GHOSTLESS_ENGINE"] = "python"
-            forced_fail = subprocess.run(
-                [str(executable), "--version"],
-                cwd=base,
-                env=forced_bad_py_env,
-                check=False,
-                text=True,
-                capture_output=True,
-            )
-            if forced_fail.returncode == 0:
-                raise RuntimeError("GHOSTLESS_ENGINE=python unexpectedly used the bundled native binary")
-
-            forced_py_env = python_env.copy()
-            forced_py_env["GHOSTLESS_ENGINE"] = "python"
-            _run_cli_smoke(executable, base / "python-run", forced_py_env)
-            exercised.append("python")
         else:
-            # 1. Default installed package (no native binary bundled): exercises Python fallback.
-            _run_cli_smoke(executable, base / "python-run", python_env)
-            exercised.append("python")
-
-            # 2. When a built Rust binary exists on macOS/Linux, exercise GHOSTLESS_BIN,
-            #    packaged native/<os>-<arch>/ghostless, and GHOSTLESS_ENGINE=python override.
             rust_bin = _checkout_rust_bin()
             if tag is not None and rust_bin is not None:
-                override_env = no_python_env.copy()
+                # 2. Unstaged package with a checkout build: stage it into the installed
+                #    package and exercise the native CLI through the launcher.
+                override_env = clean_env.copy()
                 override_env["GHOSTLESS_BIN"] = str(rust_bin)
                 override_ver = run([str(executable), "--version"], cwd=base, env=override_env)
                 if "ghostless 0.1.0" not in override_ver:
@@ -320,28 +281,28 @@ def main(argv: list[str] | None = None) -> int:
                 shutil.copy2(rust_bin, native_target)
                 native_target.chmod(0o755)
 
-                _run_cli_smoke(executable, base / "rust-run", no_python_env)
-
-                # Confirm GHOSTLESS_ENGINE=python bypasses the packaged native binary.
-                forced_py_env = python_env.copy()
-                forced_py_env["GHOSTLESS_ENGINE"] = "python"
-                forced_py_env["GHOSTLESS_NO_UPDATE"] = "1"
-                assert "ghostless 0.1.0" in run([str(executable), "--version"], cwd=base, env=forced_py_env)
-
-                forced_bad_py_env = no_python_env.copy()
-                forced_bad_py_env["GHOSTLESS_ENGINE"] = "python"
-                forced_fail = subprocess.run(
+                _run_cli_smoke(executable, base / "rust-run", clean_env)
+                exercised.append("rust")
+            elif tag is not None:
+                # 3. No bundled binary and no checkout build: the launcher must fail
+                #    with one clear line instead of falling back to anything.
+                failed = subprocess.run(
                     [str(executable), "--version"],
                     cwd=base,
-                    env=forced_bad_py_env,
+                    env=clean_env,
                     check=False,
                     text=True,
                     capture_output=True,
                 )
-                if forced_fail.returncode == 0:
-                    raise RuntimeError("GHOSTLESS_ENGINE=python unexpectedly used the packaged native binary")
-
-                exercised.append("rust")
+                if failed.returncode != 1 or "no native binary found" not in failed.stderr:
+                    raise RuntimeError(
+                        f"Launcher did not report a missing native binary: {failed.stdout}\n{failed.stderr}"
+                    )
+                exercised.append("no-native-error")
+            else:
+                # Unsupported host (for example Windows): packaging is checked, but
+                # there is no native binary to run.
+                exercised.append("unsupported-platform")
 
         print(f"Installed artifact smoke passed on {sys.platform} ({', '.join(exercised)}): {archive.name}")
     return 0
