@@ -7,7 +7,7 @@ Do not tag a release until you mean to ship it: a `v*` tag runs [`release.yml`](
 ## Release steps
 
 1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `crates/cli/tests/version_sync.rs` fails when they disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload. `package.json` stays as the version source even though nothing is published to npm: `paths.rs` reads it, `version_sync.rs` compares it, and `release.yml` resolves `v<version>` from it.
-2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased`. The workflow's `prepare` job fails fast if `## Unreleased` still has bullet entries or if the `## vX.Y.Z` section is missing or empty.
+2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased`. On a `v*` tag push the workflow's `prepare` job fails fast if `## Unreleased` still has bullet entries; a manual dispatch only warns about them, so an unsigned practice run can still build. Both fail if the `## vX.Y.Z` section is missing or empty.
 3. Run the checks in `AGENTS.md` (under Verification) and `./scripts/check`.
 4. Tag and push when you want the workflow to run:
 
