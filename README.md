@@ -25,6 +25,7 @@ v0.1 is not published to npm yet, so `npm i -g ghostless@latest` returns a regis
 ```bash
 git clone https://github.com/hirefrank/ghostless.git
 cd ghostless
+cargo build --locked --release -p ghostless-cmd
 npm i -g .
 ghostless install-skills
 ```
@@ -32,6 +33,7 @@ ghostless install-skills
 A global install from a checkout is a link, not a copy. npm points `node_modules/ghostless` at the checkout, so `git switch`, a rebase, or an uncommitted edit changes the installed CLI, and `ghostless --version` reports the package version rather than the commit. For a frozen snapshot, pack the checkout and install the tarball:
 
 ```bash
+./scripts/stage_native.sh --build
 npm pack
 npm i -g ghostless-0.1.0.tgz
 ghostless install-skills
