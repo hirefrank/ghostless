@@ -37,18 +37,13 @@ export GHOSTLESS_STABLE_LAUNCHER=1
 if [ -n "$root" ] && [ -x "$root/bin/ghostless" ]; then
   exec "$root/bin/ghostless" "$@"
 fi
-if [ -n "$root" ] && [ -f "$root/bin/ghostless.cjs" ] && command -v node >/dev/null 2>&1; then
-  exec node "$root/bin/ghostless.cjs" "$@"
-fi
 if [ -n "$root" ]; then
   printf 'ghostless: installed suite is gone: %s\n' "$root" >&2
-  echo "A Node or toolchain upgrade removes a version-scoped npm install." >&2
-  echo "Reinstall from the checkout: npm i -g . && ghostless install-skills --force" >&2
-  echo "Or, once published: npm i -g ghostless@latest && ghostless install-skills --force" >&2
+  echo "Reinstall Ghostless, then run: ghostless install-skills --force" >&2
   exit 1
 fi
 echo "ghostless: no suite recorded in $data/suite-root" >&2
-echo "Reinstall: npm i -g . && ghostless install-skills" >&2
+echo "Reinstall Ghostless, then run: ghostless install-skills" >&2
 exit 1
 "#;
 

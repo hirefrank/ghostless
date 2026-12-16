@@ -456,14 +456,16 @@ those to `--help` at cutover.
 
 ## 9. Distribution: npm, PyPI, and skills
 
-`v0.1.0` is unpublished on npm and PyPI, so no users need migration.
+`v0.1.0` was never published on npm or PyPI, so no users need migration.
 
 - **Primary:** GitHub Releases carrying notarized macOS DMG + signed `.app.tar.gz`,
   signed Linux `.tar.gz`, and shared `latest.json`; Homebrew cask on macOS
   (`auto_updates true`, `binary` stanza); optional AUR `ghostless-bin` later.
-- **PyPI:** retire after Step 1 (no publish workflow; wheel lacks skills).
-- **npm:** retire by default to drop Node, or ship a thin native-binary wrapper
-  for `npm i -g ghostless` discovery only (Decision #4).
+- **PyPI:** retired (no publish workflow; wheel lacked skills).
+- **npm:** retired. Node is not needed to install or run Ghostless, so the
+  launcher, staged `native/` binaries, and the npm publish workflow are gone
+  (Decision #4). `package.json` remains only as the version and suite marker
+  that `paths.rs`, `version_sync.rs`, and `release.yml` read.
 - **`install-skills`:** embed `skills/*/SKILL.md` in the binary (no `suite-root`,
   npm, or checkout needed); copy skills (never symlink into versioned app paths);
   preserve `.ghostless-installed`, `installed.json`, `GHOSTLESS_SKILLS_DIR`,
@@ -521,7 +523,8 @@ those to `--help` at cutover.
    downloads, or also host a verified `curl | sh` bootstrapper (never `xattr -cr`
    or `rm -rf` before `mv`)?
 4. **npm:** retire entirely, or keep a thin native-binary wrapper for
-   `npm i -g ghostless` discovery?
+   `npm i -g ghostless` discovery? **Decided:** retired entirely — no npm
+   package, no Node requirement.
 5. **Apple Developer ID account:** confirm account and `$99/yr` budget for
    `notarytool` notarization before 2b?
 6. **Seeded `eval`:** port MT19937 for identical splits, or accept one documented

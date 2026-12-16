@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-- Retired the Python engine (`lib/ghostless/`), its PyPI wheel, tests, and gates. `bin/ghostless` and `bin/ghostless.cjs` run the native Rust binary only and print a clear error when none is installed.
+- Retired the Python engine (`lib/ghostless/`), its PyPI wheel, tests, and gates. `bin/ghostless` runs the native Rust binary only and prints a clear error when none is installed.
+- Retired the npm install path. Ghostless was never published to npm, so `bin/ghostless.cjs`, `native/`, `.npmignore`, `scripts/stage_native.sh`, the `native`, `package`, and `publish` workflows, and the npm package smoke test are removed, and Node is no longer needed to install or run Ghostless. Install from GitHub Releases (macOS DMG / app tarball, Linux tarball) or build from a checkout; a Homebrew cask is planned. `package.json` stays as the version and suite marker that the CLI, the version-sync test, and the release workflow read.
 - Retired the Rune editor and its CI workflow. The Tauri-based Writing Studio is the desktop editor, built from a checkout.
 - Writing Studio opens folders with a sidebar, styled Markdown canvas, reference split, and live Voice Inspector. A nested `voice/` project attaches automatically.
 - Workspace drafts can auto-save, track edit sessions in place, and show external changes with Compare or conflict resolution without discarding unsaved edits.
 - Finish & Learn previews edits, flags placeholders, captures notes and optional checks, and can rebuild the guide or promote an AI-first final.
 - Rules & Checks brings voice review into the editor. The Command Palette opens with Cmd/Ctrl+Shift+P.
-- Python 3 is now needed only for release tooling (`scripts/build_release_manifest.py` and the package smoke tests); the CLI and Studio are Rust, and the launchers are Bash and Node.
+- Python 3 is now needed only for release tooling (`scripts/build_release_manifest.py` and its tests); the CLI and Studio are Rust, and the checkout launcher is Bash.
 
 ## v0.1.0 — 2026-11-23
 

@@ -1,9 +1,8 @@
 //! The release version must match across every published manifest.
 //!
-//! Replaces `tests/test_project.py` from the retired Python engine: `npm test`
-//! only checks launcher syntax, so this Rust test keeps a stale version in
-//! `package.json`, `Cargo.toml`, `src-tauri/tauri.conf.json`, or a skill from
-//! passing CI.
+//! `package.json` is kept as the version and suite marker (`paths.rs`), the
+//! tag source for `release.yml`, and the value this test compares against
+//! `Cargo.toml`, `src-tauri/tauri.conf.json`, and every skill.
 
 use std::fs;
 use std::path::{Path, PathBuf};

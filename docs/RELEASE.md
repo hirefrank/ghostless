@@ -1,38 +1,14 @@
 # Releasing ghostless
 
-v0.1.0 is ready to publish and is not published. npm needs the maintainer's credentials. Do not tag a release until you mean to ship it: a `v*` tag runs the npm publish workflow and the desktop release workflow ([`release.yml`](../.github/workflows/release.yml)).
+Ghostless ships from GitHub Releases: a notarized macOS `.dmg` with its `.app.tar.gz` updater archive, a Linux home-folder `.tar.gz`, and the shared `latest.json` update manifest. Homebrew is the planned package channel. npm and PyPI are retired: `v0.1.0` was never published to either, so no users need to migrate.
 
-## npm (supported install — thin native-binary wrapper)
+Do not tag a release until you mean to ship it: a `v*` tag runs [`release.yml`](../.github/workflows/release.yml), and only that workflow.
 
-The npm package ships a thin launcher under `bin/`, prebuilt Rust CLI (`ghostless-cmd`) binaries staged under `native/<os>-<arch>/ghostless` (`linux-x64`, `darwin-arm64`, `darwin-x64`), and agent skills under `skills/`. At runtime `bin/ghostless.cjs` launches the packaged native binary on macOS and Linux. There is no interpreter fallback: an unstaged package with no binary on disk prints a one-line error and exits `1`.
+## Release steps
 
-- `native/` is listed in `package.json` `"files"` and gitignored except `native/README.md`, so release binaries are never committed to Git.
-- [`.github/workflows/native.yml`](../.github/workflows/native.yml) builds `ghostless-cmd` release binaries for `linux-x64` (`ubuntu-latest`), `darwin-arm64`, and `darwin-x64` (`macos-latest`), stages them into `native/<os>-<arch>/`, runs `npm pack`, and runs `tests/smoke_package.py --tarball ... --require-native` on Linux and macOS to verify the packaged launcher executes the native binary. It uploads artifacts only and does not publish.
-- [`.github/workflows/package.yml`](../.github/workflows/package.yml) continues to smoke-test the default (unstaged) npm artifact on macOS, Windows, and Linux. On macOS and Linux it stages a checkout build when one exists, otherwise it asserts the launcher's missing-binary error; on Windows it validates the tarball only.
-- The desktop Studio is not in the npm tarball: it is the dual-mode `ghostless`
-  binary built from a checkout ([`docs/EDITOR.md`](EDITOR.md)).
-
-### Local native-package smoke test
-
-Stage a locally built `ghostless-cmd` binary into `native/<os>-<arch>/ghostless`, run the package smoke test against the resulting tarball, and clean up the staged binary afterward:
-
-```bash
-./scripts/stage_native.sh --build
-python3 tests/smoke_package.py
-./scripts/stage_native.sh --clean
-```
-
-To smoke-test a pre-packed tarball (for example one downloaded from `.github/workflows/native.yml`) and require the native binary path:
-
-```bash
-python3 tests/smoke_package.py --tarball /path/to/ghostless-0.1.0.tgz --require-native
-```
-
-### Release steps
-
-1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `crates/cli/tests/version_sync.rs` fails when they disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload.
-2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased` (`publish.yml` fails fast if `## Unreleased` still has bullet entries or if the `## vX.Y.Z` section is missing or empty).
-3. Run `cargo test --workspace --exclude ghostless-app --locked`, `npm test`, `python3 tests/smoke_package.py`, and the local staged native smoke test above.
+1. Bump the version together in `package.json`, `Cargo.toml` (`[workspace.package]`), `src-tauri/tauri.conf.json` (the Tauri bundle/updater version), and `metadata.version` in `skills/*/SKILL.md`. `crates/cli/tests/version_sync.rs` fails when they disagree, and the release workflow's `latest.json` builder rejects a signature whose trusted comment certifies a different version, so a stale `src-tauri/tauri.conf.json` version fails before upload. `package.json` stays as the version source even though nothing is published to npm: `paths.rs` reads it, `version_sync.rs` compares it, and `release.yml` resolves `v<version>` from it.
+2. Add a `CHANGELOG.md` section `## vX.Y.Z — YYYY-MM-DD` and move everything out of `## Unreleased`. On a `v*` tag push the workflow's `prepare` job fails fast if `## Unreleased` still has bullet entries; a manual dispatch only warns about them, so an unsigned practice run can still build. Both fail if the `## vX.Y.Z` section is missing or empty.
+3. Run the checks in `AGENTS.md` (under Verification) and `./scripts/check`.
 4. Tag and push when you want the workflow to run:
 
    ```bash
@@ -40,18 +16,15 @@ python3 tests/smoke_package.py --tarball /path/to/ghostless-0.1.0.tgz --require-
    git push origin vX.Y.Z
    ```
 
-   [`.github/workflows/publish.yml`](../.github/workflows/publish.yml) checks that the tag matches `package.json`, reruns `./scripts/check` and the package smoke test, publishes `ghostless` with npm trusted publishing (OIDC, no `NPM_TOKEN`), and then opens the GitHub release from the changelog section. (Wiring the `native.yml` release binaries into `publish.yml` happens during release cutover in Step 2b; do not tag until that wiring is in place if you want prebuilt binaries in the published tarball.)
+## Desktop app release workflow (macOS + Linux)
 
-Trusted publishing has to be turned on once in the npmjs.com UI: package `ghostless`, GitHub user `hirefrank`, repository `ghostless`, workflow `publish.yml`, environment blank. Until that entry exists the publish job fails and nothing is uploaded.
+[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds the macOS `.app`/`.dmg` with the Tauri bundler and the Linux home-folder tarball, then publishes them with the shared `latest.json` manifest. It runs on a `v*` tag push or a manual **Release → Run workflow** dispatch (with an optional existing tag); it never runs on pull requests and it never creates tags.
 
-Manual fallback, from a real terminal (after staging all target binaries into `native/<os>-<arch>/ghostless` if shipping the native wrapper):
-
-```bash
-npm pack --pack-destination /tmp/ghostless-pack
-npm publish
-```
-
-The first publish of a new package cannot use a stage-only token.
+- `prepare` verifies the tag matches `package.json` (`v<version>`) and that the CHANGELOG section for the tag exists.
+- `macos` builds `app/` (`pnpm install --frozen-lockfile`, `pnpm run build`), runs `tauri build --bundles app,dmg`, and uploads `Ghostless_<version>_<arch>.dmg` plus the updater archive `Ghostless_<version>_<arch>.app.tar.gz` and its `.sig` when updater signing is on. Only `macos-latest` (Apple silicon, `darwin-aarch64`) is built today; a `darwin-x86_64` entry stays absent until an Intel runner is added.
+- `linux` builds `ghostless-cmd` and packages `ghostless-<version>-linux-x86_64.tar.gz` with [`scripts/build_linux_tarball.sh`](../scripts/build_linux_tarball.sh), signing it with `tauri signer sign --app-version <version>` when the updater key is present.
+- `publish` assembles `latest.json` with [`scripts/build_release_manifest.py`](../scripts/build_release_manifest.py) from the built artifacts (requiring a matching `.sig` when signing secrets are present; platform keys `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64-tarball`, `linux-aarch64-tarball` where built), creates or updates the GitHub release for the tag from the `## v<version>` CHANGELOG section, and uploads the assets with `--clobber`.
+- `latest.json` and the build artifacts are always retained on the workflow run, so an unsigned dry run can be inspected without publishing.
 
 ## Linux home-folder tarball and shared `latest.json`
 
@@ -71,21 +44,20 @@ To emit or merge the shared `latest.json` manifest (compatible with both macOS `
   --signature-file dist/ghostless-0.1.0-linux-x86_64.tar.gz.sig
 ```
 
-When `--signature` / `--signature-file` is omitted (no signing secrets configured), the script skips signing cleanly and records `PLACEHOLDER_UNSIGNED`. `ghostless update` verifies downloaded tarballs with `minisign-verify` against `EMBEDDED_UPDATER_PUBLIC_KEY` (requiring a matching `version:` in the minisign trusted comment) and atomically replaces the binary via sibling temp file + `rename(2)`; until a real minisign public key replaces the `PLACEHOLDER` constant in `crates/core/src/updater.rs`, tarball self-updates refuse safely before making any network request. Managed-package installs (Homebrew, `Ghostless.app`, AUR/distro packages, Cargo, npm) continue to print package-manager upgrade guidance.
+When `--signature` / `--signature-file` is omitted (no signing secrets configured), the script skips signing cleanly and records `PLACEHOLDER_UNSIGNED`. `ghostless update` verifies downloaded tarballs with `minisign-verify` against `EMBEDDED_UPDATER_PUBLIC_KEY` (requiring a matching `version:` in the minisign trusted comment) and atomically replaces the binary via sibling temp file + `rename(2)`; until a real minisign public key replaces the `PLACEHOLDER` constant in `crates/core/src/updater.rs`, tarball self-updates refuse safely before making any network request. Managed-package installs (Homebrew, `Ghostless.app`, AUR/distro packages, Cargo) continue to print package-manager upgrade guidance.
 
-## Desktop app release workflow (macOS + Linux)
+### Local tarball smoke test
 
-[`.github/workflows/release.yml`](../.github/workflows/release.yml) builds the macOS `.app`/`.dmg` with the Tauri bundler and the Linux home-folder tarball, then publishes them with the shared `latest.json` manifest. It runs on a `v*` tag push or a manual **Release → Run workflow** dispatch (with an optional existing tag); it never runs on pull requests and it never creates tags.
+Build the tarball, unpack it somewhere outside the checkout, and run the CLI from the unpacked directory (no `package.json` there, so `--version` reports the Cargo version):
 
-- `prepare` verifies the tag matches `package.json` (`v<version>`).
-- `macos` builds `app/` (`pnpm install --frozen-lockfile`, `pnpm run build`), runs `tauri build --bundles app,dmg`, and uploads `Ghostless_<version>_<arch>.dmg` plus the updater archive `Ghostless_<version>_<arch>.app.tar.gz` and its `.sig` when updater signing is on. Only `macos-latest` (Apple silicon, `darwin-aarch64`) is built today; a `darwin-x86_64` entry stays absent until an Intel runner is added.
-- `linux` builds `ghostless-cmd` and packages `ghostless-<version>-linux-x86_64.tar.gz` with [`scripts/build_linux_tarball.sh`](../scripts/build_linux_tarball.sh), signing it with `tauri signer sign --app-version <version>` when the updater key is present.
-- `publish` assembles `latest.json` with [`scripts/build_release_manifest.py`](../scripts/build_release_manifest.py) from the built artifacts (requiring a matching `.sig` when signing secrets are present; platform keys `darwin-aarch64`, `darwin-x86_64`, `linux-x86_64-tarball`, `linux-aarch64-tarball` where built), and uploads the assets to the GitHub release for the tag. The manifest refuses a signature whose trusted comment certifies a different version, so a tampered manifest cannot pair a new version with an older artifact.
-- `latest.json` and the build artifacts are always retained on the workflow run, so an unsigned dry run can be inspected without publishing.
+```bash
+./scripts/build_linux_tarball.sh --build --version 0.1.0 --out-dir dist
+work="$(mktemp -d)"
+tar -xzf dist/ghostless-0.1.0-linux-x86_64.tar.gz -C "$work"
+GHOSTLESS_NO_UPDATE=1 "$work/ghostless-0.1.0-linux-x86_64/ghostless" --version
+```
 
-A `v*` tag also runs [`publish.yml`](../.github/workflows/publish.yml) for npm; both workflows reuse the `## v<version>` CHANGELOG section for the release notes and tolerate the release already existing (`release.yml` uploads with `--clobber`). They are independent: a failing npm publish does not block the desktop assets, and a failed desktop build does not block npm.
-
-### Publish gate
+## Publish gate
 
 The workflow creates or updates the GitHub release only when **all** signing secrets below are present. Otherwise the signing steps skip cleanly, the macOS bundle is unsigned and unnotarized, the Linux tarball is unsigned, `latest.json` records `PLACEHOLDER_UNSIGNED` for any artifact without a signature (and has no macOS updater entry, since the bundler produces no updater archive without a key), everything is uploaded to the workflow run, and nothing is published. Both `ghostless update` and `tauri-plugin-updater` reject `PLACEHOLDER_UNSIGNED`, so an unsigned manifest can never be installed.
 

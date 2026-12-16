@@ -29,12 +29,18 @@ judgment a compiler or a test cannot make.
 
 ## Packaging
 
-The npm tarball is the `files` list in `package.json`: `bin/`, `native/`,
-`skills/`, `docs/`, `fixtures/`, and the listed root docs. The Studio
-(`crates/studio/`, `src-tauri/`, `app/`) and `CONTRIBUTING.md` are not in that
-list. Skill commands need the npm package, a checkout, or the native binary's
-embedded skills. `docs/EDITOR.md` builds the Studio from a checkout; it is not
-part of the npm package.
+Ghostless ships from GitHub Releases: a notarized macOS `.dmg` with its
+`.app.tar.gz` updater archive, a Linux home-folder `.tar.gz`, and the shared
+`latest.json` manifest. Homebrew is the planned package channel. There is no npm
+or PyPI package. `bin/ghostless` is the checkout launcher; a standalone binary
+carries its skills embedded. The macOS build is the dual-mode binary, so it
+carries the Studio; the Linux tarball is CLI only, and `docs/EDITOR.md` builds
+the Studio from a checkout.
+
+`package.json` survives only as a version and suite marker: `paths.rs`
+`is_suite` requires it beside `bin/ghostless` and `skills/`, `paths.rs`
+`version()` reads its version, `release.yml` resolves the tag from it, and
+`crates/cli/tests/version_sync.rs` compares it. It lists no npm fields.
 
 ## Verification
 
@@ -46,7 +52,6 @@ cargo fmt --all -- --check
 cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings
 cargo test --workspace --exclude ghostless-app --locked
 python3 -m unittest tests.test_release_manifest tests.test_launcher
-python3 tests/smoke_package.py
 ```
 
 Studio (`.github/workflows/app.yml`):
@@ -61,10 +66,10 @@ cargo build -p ghostless-app --locked
 ```
 
 Python 3 is needed only for release tooling: `scripts/build_release_manifest.py`,
-`tests/smoke_package.py`, `tests/test_release_manifest.py`, and
-`tests/test_launcher.py`. Python subprocesses need `PYTHONUTF8=1`; read and
-write UTF-8 text with `encoding="utf-8"`. The CLI and the Studio are Rust; the
-launchers are Bash and Node.
+`tests/test_release_manifest.py`, and `tests/test_launcher.py`. Python
+subprocesses need `PYTHONUTF8=1`; read and write UTF-8 text with
+`encoding="utf-8"`. The CLI and the Studio are Rust; the checkout launcher is
+Bash.
 
 ## Change checklists
 

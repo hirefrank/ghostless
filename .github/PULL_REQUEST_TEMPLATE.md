@@ -6,7 +6,7 @@
 
 ## Schema, bridge, and packaging impact
 
-<!-- Call out SCHEMA.md, bridge methods, and npm tarball contents. Write "none" when nothing user-facing moved. -->
+<!-- Call out SCHEMA.md, bridge methods, and release archive contents. Write "none" when nothing user-facing moved. -->
 
 ## Local checks
 
@@ -15,7 +15,7 @@
 - [ ] `cargo clippy --workspace --exclude ghostless-app --all-targets --locked -- -D warnings`
 - [ ] `cargo test --workspace --exclude ghostless-app --locked`
 - [ ] `pnpm --dir app run typecheck` and `pnpm --dir app run test` (Studio changes)
-- [ ] `python3 tests/smoke_package.py`
+- [ ] `python3 -m unittest tests.test_release_manifest tests.test_launcher`
 
 ## CHANGELOG
 

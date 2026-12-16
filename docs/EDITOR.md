@@ -5,8 +5,9 @@ dual-mode `ghostless` binary: a Tauri v2 shell (`src-tauri/`), a headless Rust
 backend (`crates/studio/`), and a TypeScript frontend (`app/`). It uses the same
 [edit-session files](../SCHEMA.md#edit-sessions) as the terminal workflow.
 
-The Studio is not part of the npm package or the npm tarball. Build it from a Git
-checkout.
+The macOS build ships the Studio inside `Ghostless.app`. The Linux tarball and a
+checkout build of `ghostless-cmd` are CLI only, so building the Studio yourself
+starts from a Git checkout.
 
 ## Build and launch
 

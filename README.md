@@ -12,61 +12,46 @@ It works with any harness that loads [Agent Skills](https://agentskills.io): Cla
 
 ## Install
 
-The launchers (`bin/ghostless` on POSIX and `bin/ghostless.cjs` for npm) run a native Rust `ghostless` binary. There is no interpreter fallback: when no binary is found they print a one-line error and exit `1`. Prebuilt binaries ship for macOS and Linux; Windows is not a supported target.
+Prebuilt binaries ship for macOS and Linux from [GitHub Releases](https://github.com/hirefrank/ghostless/releases); Windows is not a supported target. There is no npm install: Ghostless was never published to npm and the npm launcher is retired, so Node is not required.
 
-Launcher resolution order:
+**macOS.** Download `Ghostless_<version>_aarch64.dmg` on Apple silicon (`Ghostless_<version>_x64.dmg` on Intel) from the latest release, open it, and drag Ghostless to Applications. The app is the dual-mode binary, so it carries both the Studio and the CLI at `Ghostless.app/Contents/MacOS/ghostless`. Put it on `PATH` and install the skills:
 
-1. `GHOSTLESS_BIN` environment variable override
-2. Packaged native binary at `native/<os>-<arch>/ghostless` inside the package (`os` in `darwin|linux`, `arch` in `x64|arm64`)
-3. Checkout build at `target/release/ghostless`, then `target/debug/ghostless`
+```bash
+mkdir -p ~/.local/bin
+ln -sf /Applications/Ghostless.app/Contents/MacOS/ghostless ~/.local/bin/ghostless
+ghostless install-skills
+```
 
-v0.1 is not published to npm yet, so `npm i -g ghostless@latest` returns a registry 404. Publishing needs the maintainer's credentials; the workflows are in place ([docs/RELEASE.md](docs/RELEASE.md)). Install from a checkout:
+`Ghostless_<version>_<arch>.app.tar.gz` is the same app, packaged for the updater. A Homebrew cask is the planned macOS channel and is not published yet ([docs/TAURI_PLAN.md](docs/TAURI_PLAN.md)).
+
+**Linux.** Download `ghostless-<version>-linux-x86_64.tar.gz` and unpack it into your home directory:
+
+```bash
+VERSION=0.1.0
+mkdir -p ~/.local/bin
+tar -xzf "ghostless-${VERSION}-linux-x86_64.tar.gz"
+install -m 0755 "ghostless-${VERSION}-linux-x86_64/ghostless" ~/.local/bin/ghostless
+ghostless install-skills
+```
+
+The tarball holds the standalone binary and `skills/*/SKILL.md`. That binary self-updates from the signed release manifest, so `ghostless update` replaces it in place and refreshes the copied skills. Homebrew is the planned Linux/macOS package channel ([docs/TAURI_PLAN.md](docs/TAURI_PLAN.md)).
+
+**From a checkout.** Building needs the Rust toolchain pinned in `rust-toolchain.toml`:
 
 ```bash
 git clone https://github.com/hirefrank/ghostless.git
 cd ghostless
 cargo build --locked --release -p ghostless-cmd
-npm i -g .
-ghostless install-skills
+./bin/ghostless install-skills
 ```
 
-A global install from a checkout is a link, not a copy. npm points `node_modules/ghostless` at the checkout, so `git switch`, a rebase, or an uncommitted edit changes the installed CLI, and `ghostless --version` reports the package version rather than the commit. For a frozen snapshot, pack the checkout and install the tarball:
+`bin/ghostless` is the checkout launcher. It exports `GHOSTLESS_SUITE` and runs `GHOSTLESS_BIN` when set, otherwise `target/release/ghostless`, then `target/debug/ghostless`. There is no interpreter fallback: with no build it prints a one-line error and exits `1`. `./setup` is the same as `./bin/ghostless install-skills`.
 
-```bash
-./scripts/stage_native.sh --build
-npm pack
-npm i -g ghostless-0.1.0.tgz
-ghostless install-skills
-```
+`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`). The launcher reads `~/.ghostless/suite-root` and runs that suite's `bin/ghostless`. If the recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it.
 
-`install-skills` writes a stable launcher at `~/.local/bin/ghostless` (or `~/bin` when that directory is already on `PATH`). The launcher reads `~/.ghostless/suite-root` and still runs after a Node upgrade deletes the version-scoped npm bin. If that recorded suite is gone, it names the missing path and the reinstall command. It will not replace a `ghostless` command it did not install. Pass `--no-launcher` to skip it. A one-off npx or pnpm dlx run does not write one.
+`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. A checkout links its skills. A standalone binary copies the `SKILL.md` files embedded in it, because a versioned app path would break a link.
 
-npm keeps global packages inside the active Node version. After switching Node versions, run the stable launcher, or reinstall and then `ghostless install-skills --force` when skill paths are reported as not installed by ghostless ([#34](https://github.com/hirefrank/ghostless/issues/34)).
-
-Once the package is published:
-
-```bash
-npm i -g ghostless@latest
-ghostless install-skills
-```
-
-That registry command does not work today. The npm package is the unscoped name `ghostless`. The GitHub repository stays [hirefrank/ghostless](https://github.com/hirefrank/ghostless).
-
-`install-skills` creates `~/.ghostless/` and installs the three skills into detected harnesses. It links on macOS and Linux. A one-off npx or pnpm run, and the skills embedded in a standalone binary, are copied instead, because a temporary package or a versioned app path would break a link.
-
-If `ghostless` is not found right after a global install, the npm prefix's `bin` directory is not on `PATH` in that shell — for example `~/.local/bin` when the prefix is `~/.local`. Add it with `export PATH="$HOME/.local/bin:$PATH"` (using your own bin directory), or run `ghostless doctor` once the binary is reachable: it prints the bin directory and the exact export line when it is missing. `doctor` also reports a version-scoped Node install, the stable launcher, and whether the desktop editor is built.
-
-One-off install of the skills. These hit the registry, so they 404 until publish:
-
-```bash
-npx --yes ghostless@latest install-skills
-```
-
-```bash
-pnpm dlx ghostless@latest install-skills
-```
-
-One-off runs copy the skills so clearing the package-manager cache cannot break them. They do not install a persistent `ghostless` command; use the global install for that.
+If `ghostless` is not found right after install, `~/.local/bin` is not on `PATH` in that shell. Add it with `export PATH="$HOME/.local/bin:$PATH"`. `ghostless doctor` prints the launcher, the data home, and whether the desktop editor is built.
 
 Build the Ghostless Writing Studio from this checkout: build `app/` with pnpm and then `cargo build -p ghostless-app`. Running `ghostless` with no arguments opens it, or pass `--folder /path/to/writing` to open a workspace directly. The Studio discovers a nested `voice/` project and links the Rust voice core in-process for live voice feedback and review. `ghostless edit draft.md` starts an edit session, and `ghostless sessions --open ID` reopens one. [Studio setup and shortcuts](docs/EDITOR.md)
 See [desktop distribution](docs/CROSS_PLATFORM.md) for platform behavior, updates, and uninstall.
@@ -385,13 +370,13 @@ On a newer release, the CLI prints an update notice. Run `ghostless update` to r
 ## Develop
 
 ```bash
-npm test
+./scripts/check
 cargo test --workspace --exclude ghostless-app --locked
 ```
 
-`npm test` only checks the Node launcher's syntax. The Rust suite covers the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, skill installation into a fake home, the frozen goldens, and the release-manifest and launcher checks. The Studio frontend in `app/` has its own pnpm typecheck, Vitest, and build steps. The sample corpus is invented. CI runs the Rust suite on Linux and macOS, the Studio build on both, plus an installed npm artifact smoke test on macOS, Windows, and Linux.
+`./scripts/check` runs ShellCheck and `bash -n` over the checkout launcher, `setup`, and the Linux tarball script. The Rust suite covers the stats, the tier and spoken rules, corpus cleanup, `judge` confidence, held-out evaluation, edit sessions, `learn`, export, skill installation into a fake home, the frozen goldens, and the release-manifest and launcher checks. The Studio frontend in `app/` has its own pnpm typecheck, Vitest, and build steps. The sample corpus is invented. CI runs the Rust suite on Linux and macOS and the Studio build on both.
 
-Python 3 is needed only for release tooling (`scripts/build_release_manifest.py` and the package smoke tests). The CLI and the Studio are Rust; the launchers are Bash and Node.
+Python 3 is needed only for release tooling (`scripts/build_release_manifest.py`). The CLI and the Studio are Rust; the checkout launcher is Bash.
 
 Paths, the manifest, and the stats JSON are in [SCHEMA.md](SCHEMA.md).
 

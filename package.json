@@ -3,44 +3,9 @@
   "version": "0.1.0",
   "description": "Local voice guide for AI drafts that sound like you. Learns from your edits.",
   "license": "MIT",
-  "bin": {
-    "ghostless": "bin/ghostless.cjs"
-  },
-  "publishConfig": {
-    "access": "public"
-  },
-  "scripts": {
-    "test": "node --check bin/ghostless.cjs"
-  },
-  "files": [
-    "bin/",
-    "native/",
-    "skills/",
-    "docs/",
-    "fixtures/",
-    "!fixtures/contracts/**",
-    "!fixtures/golden/**",
-    "setup",
-    "SCHEMA.md",
-    "README.md",
-    "LICENSE",
-    "CHANGELOG.md"
-  ],
-  "engines": {
-    "node": ">=18"
-  },
   "repository": {
     "type": "git",
     "url": "git+https://github.com/hirefrank/ghostless.git"
   },
-  "homepage": "https://github.com/hirefrank/ghostless",
-  "keywords": [
-    "skills",
-    "claude-code",
-    "cursor",
-    "codex",
-    "writing",
-    "voice",
-    "agent-skills"
-  ]
+  "homepage": "https://github.com/hirefrank/ghostless"
 }
